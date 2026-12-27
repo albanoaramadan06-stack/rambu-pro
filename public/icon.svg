@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RAMBU PRO">
+  <rect width="512" height="512" fill="#09090D" />
+  <g transform="translate(106 86)">
+    <path fill="#FACC15" d="M22 0h158l-40 70H92v116l40 0-30 56H92v98L22 288V0Z" />
+    <path fill="#FACC15" d="M214 26c40 24 66 64 66 112 0 52-30 96-76 118l-28-56c24-12 38-36 38-62 0-24-12-44-32-58l32-54Z" />
+    <path fill="#7C3AED" d="M188 184l74 156h-54l-50-112 30-44Z" />
+    <path fill="#FACC15" d="M174 82l-78 118h54l-26 94 94-132h-56l32-80h-20Z" />
+  </g>
+</svg>

@@ -288,6 +288,17 @@ async function startServer() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '2mb' }));
 
+  app.use((req: Request, res: Response, next) => {
+    if (req.path === '/manifest.json') {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    } else if (req.path === '/sw.js') {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Service-Worker-Allowed', '/');
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+    next();
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     const hasKey = Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim());
     res.json({ ok: true, geminiConfigured: hasKey });
