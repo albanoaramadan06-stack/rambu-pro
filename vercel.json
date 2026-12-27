@@ -14,7 +14,7 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     },
@@ -38,7 +38,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|manifest\\.json$|sw\\.js$|offline\\.html$|icon\\.svg$|.*\\.png$).*)",
       "destination": "/index.html"
     }
   ]

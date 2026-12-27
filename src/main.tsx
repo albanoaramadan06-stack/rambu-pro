@@ -9,13 +9,19 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     window.location.hostname === '127.0.0.1';
 
   if (isSecure) {
-    window.addEventListener('load', () => {
+    const registerSw = () => {
       navigator.serviceWorker
         .register('/sw.js', {scope: '/'})
-        .catch(() => {
-          // Silently ignore registration issues on restricted preview contexts
+        .catch((err) => {
+          console.warn('Service worker registration failed:', err);
         });
-    });
+    };
+
+    if (document.readyState === 'complete') {
+      registerSw();
+    } else {
+      window.addEventListener('load', registerSw, {once: true});
+    }
   }
 }
 

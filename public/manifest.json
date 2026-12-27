@@ -10,6 +10,7 @@
   "theme_color": "#09090D",
   "background_color": "#09090D",
   "lang": "en",
+  "prefer_related_applications": false,
   "categories": ["developer", "productivity", "utilities"],
   "icons": [
     {
