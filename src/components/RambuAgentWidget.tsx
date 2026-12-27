@@ -716,17 +716,54 @@ export function RambuAgentWidget({
           }),
         });
 
-        const data = (await res.json()) as {
+        const rawText = await res.text();
+        let data: {
           reply?: string;
           actions?: Array<{ id?: string; type?: string; args?: Record<string, unknown> }>;
           sources?: AgentSource[];
           error?: string;
-        };
+        } | null = null;
+
+        if (rawText.trim()) {
+          try {
+            const parsed = JSON.parse(rawText);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              data = parsed as {
+                reply?: string;
+                actions?: Array<{ id?: string; type?: string; args?: Record<string, unknown> }>;
+                sources?: AgentSource[];
+                error?: string;
+              };
+            }
+          } catch {
+            data = null;
+          }
+        }
+
         if (!res.ok) {
           if (res.status === 429) {
             throw new Error('AI limit finished today, try tomorrow.');
           }
-          throw new Error(data.error || `RAMBU AI request failed (HTTP ${res.status}).`);
+          if (data?.error) {
+            throw new Error(String(data.error));
+          }
+          if (res.status === 503) {
+            throw new Error(
+              'GEMINI_API_KEY is missing. Add GEMINI_API_KEY in Vercel Settings -> Environment Variables and redeploy.'
+            );
+          }
+          if (!data) {
+            throw new Error(
+              `RAMBU AI endpoint did not return JSON (HTTP ${res.status}). Make sure /api/agent is deployed and GEMINI_API_KEY is set.`
+            );
+          }
+          throw new Error(`RAMBU AI request failed (HTTP ${res.status}).`);
+        }
+
+        if (!data) {
+          throw new Error(
+            'RAMBU AI endpoint returned an invalid response instead of JSON. Check that /api/agent is deployed properly.'
+          );
         }
 
         const currentHasCode = Boolean(activeProject?.code_html?.trim());
@@ -783,12 +820,15 @@ export function RambuAgentWidget({
           lower.includes('quota') ||
           lower.includes('resource_exhausted') ||
           lower.includes('ai limit finished today');
+        const isMissingKey = lower.includes('gemini_api_key');
         const errMsg: AgentChatMessage = {
           id: `local-err-${Date.now()}`,
           role: 'assistant',
           content: isQuota
             ? 'AI limit finished today, try tomorrow.'
-            : `I ran into a problem: ${msg}`,
+            : isMissingKey
+              ? msg
+              : `I ran into a problem: ${msg}`,
           actions: [],
           sources: [],
           created_at: new Date().toISOString(),

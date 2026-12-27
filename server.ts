@@ -189,23 +189,61 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function extractSdkErrorDetails(err: unknown): { status?: number; message: string } {
+  const e = err as
+    | {
+        status?: number;
+        statusCode?: number;
+        message?: string;
+        body?: string;
+        data$?: { error?: { code?: number; message?: string } };
+      }
+    | undefined;
+  const status =
+    typeof e?.statusCode === 'number'
+      ? e.statusCode
+      : typeof e?.status === 'number'
+        ? e.status
+        : typeof e?.data$?.error?.code === 'number'
+          ? e.data$.error.code
+          : undefined;
+  const nestedMsg = typeof e?.data$?.error?.message === 'string' ? e.data$.error.message : '';
+  const message =
+    nestedMsg ||
+    (err instanceof Error ? err.message : typeof e?.body === 'string' ? e.body : String(err));
+  return { status, message };
+}
+
 function formatGeminiError(err: unknown): { status: number; message: string } {
-  const raw = err instanceof Error ? err.message : String(err);
+  const details = extractSdkErrorDetails(err);
+  const raw = details.message;
   const lower = raw.toLowerCase();
 
-  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403') || lower.includes('unauthorized')) {
+  if (
+    details.status === 403 ||
+    details.status === 401 ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403') ||
+    lower.includes('unauthorized')
+  ) {
     return {
       status: 403,
       message: `Gemini API key rejected: ${raw}`,
     };
   }
-  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+  if (
+    details.status === 429 ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('429') ||
+    lower.includes('quota')
+  ) {
     return {
       status: 429,
       message: `Gemini quota reached: ${raw}`,
     };
   }
-  if (lower.includes('not_found') || lower.includes('404')) {
+  if (details.status === 404 || lower.includes('not_found') || lower.includes('404')) {
     return {
       status: 404,
       message: `Gemini model unavailable: ${raw}`,
@@ -221,6 +259,23 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     status: 500,
     message: raw.length > 400 ? `${raw.slice(0, 400)}...` : raw || 'Generation failed unexpectedly.',
   };
+}
+
+function shouldEnableGoogleSearch(message: string): boolean {
+  const lower = message.toLowerCase();
+  if (
+    /\b(create|build|make|edit|update|regenerate|rebuild|fix|repair|publish|unpublish|download|export|rename|delete|remove|open|explain|approve|reject|payment|payments|pending|remember|prefer|preference)\b/.test(
+      lower
+    ) &&
+    !/\b(latest|today|yesterday|news|weather|price|rate|score|scores|match|who won|current|2025|2026|2027|search web|search google|google search|online)\b/.test(
+      lower
+    )
+  ) {
+    return false;
+  }
+  return /\b(latest|today|yesterday|now|current|currently|news|weather|forecast|price|prices|exchange rate|rate of|score|scores|standings|fixture|fixtures|who won|who is|what happened|version of|release date|search web|search google|google search|look up|find online|2025|2026|2027)\b/.test(
+    lower
+  );
 }
 
 interface ChatHistoryItem {
@@ -326,8 +381,8 @@ async function startServer() {
         model,
       });
     } catch (err) {
-      console.error('[RAMBU PRO /api/generate] Gemini API call failed:', err);
       const formatted = formatGeminiError(err);
+      console.error(`[RAMBU PRO /api/generate] Gemini API call failed (${formatted.status}): ${formatted.message}`);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
@@ -586,7 +641,8 @@ async function startServer() {
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured on the server.',
+          error:
+            'GEMINI_API_KEY is missing. Add GEMINI_API_KEY in Vercel Settings -> Environment Variables and redeploy.',
         });
         return;
       }
@@ -606,16 +662,43 @@ async function startServer() {
         `MESSAGE:\n${message.slice(0, 1200)}`,
       ].filter(Boolean);
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        system_instruction: RAMBU_AGENT_SYSTEM_INSTRUCTION,
-        input: sections.join('\n\n'),
-        tools: RAMBU_AGENT_TOOLS,
-        generation_config: {
-          max_output_tokens: 1024,
-        },
-        store: false,
-      });
+      const functionToolsOnly = RAMBU_AGENT_TOOLS.filter((t) => t.type !== 'google_search');
+      const useSearch = shouldEnableGoogleSearch(message);
+      const baseInput = sections.join('\n\n');
+
+      let interaction;
+      try {
+        interaction = await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          system_instruction: RAMBU_AGENT_SYSTEM_INSTRUCTION,
+          input: baseInput,
+          tools: useSearch ? RAMBU_AGENT_TOOLS : functionToolsOnly,
+          generation_config: {
+            max_output_tokens: 1024,
+          },
+          store: false,
+        });
+      } catch (searchErr) {
+        const searchDetails = formatGeminiError(searchErr);
+        if (useSearch && (searchDetails.status === 429 || searchDetails.status === 400 || searchDetails.status === 403)) {
+          console.warn(
+            `[RAMBU PRO /api/agent] Google Search unavailable (${searchDetails.status}), retrying with app tools only.`
+          );
+          interaction = await ai.interactions.create({
+            model: 'gemini-3.5-flash-lite',
+            system_instruction:
+              `${RAMBU_AGENT_SYSTEM_INSTRUCTION}\n\nNOTE: Live Google Search is temporarily over quota right now. Answer honestly from what you know and tell the user if you cannot verify live/current facts.`,
+            input: baseInput,
+            tools: functionToolsOnly,
+            generation_config: {
+              max_output_tokens: 1024,
+            },
+            store: false,
+          });
+        } else {
+          throw searchErr;
+        }
+      }
 
       const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
       const actions: Array<{ id: string; type: string; args: Record<string, unknown> }> = [];
@@ -664,8 +747,8 @@ async function startServer() {
         sources: Array.from(sourcesMap.values()).slice(0, 8),
       });
     } catch (err) {
-      console.error('[RAMBU PRO /api/agent] Agent call failed:', err);
       const formatted = formatGeminiError(err);
+      console.error(`[RAMBU PRO /api/agent] Agent call failed (${formatted.status}): ${formatted.message}`);
       if (formatted.status === 429) {
         res.status(429).json({ error: 'AI limit finished today, try tomorrow.' });
         return;
