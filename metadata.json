@@ -1,0 +1,6 @@
+{
+  "name": "RAMBU PRO",
+  "description": "Mobile-first AI app builder powered by Gemini and Supabase. Turn prompts into live, self-contained web apps with version history and one-click publishing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

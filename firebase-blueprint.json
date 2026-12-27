@@ -1,0 +1,595 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "User Profile",
+      "description": "Private authenticated builder profile containing PII email and model preferences.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified account email address."
+        },
+        "full_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name shown in the workspace."
+        },
+        "default_model": {
+          "type": "string",
+          "enum": ["gemini-2.5-pro", "gemini-2.5-flash"],
+          "description": "Preferred default Gemini generation model."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["user_id", "email", "full_name", "default_model", "created_at", "updated_at"]
+    },
+    "Project": {
+      "title": "Builder Project",
+      "description": "User-owned app builder project containing prompt, current HTML build, and publish metadata.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Project title."
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Latest app generation prompt."
+        },
+        "code_html": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "Generated self-contained HTML document."
+        },
+        "is_published": {
+          "type": "boolean",
+          "description": "Whether the project is publicly accessible at /p/:slug."
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Optional public URL slug when published."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was created."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the project was last updated."
+        }
+      },
+      "required": ["user_id", "name", "prompt", "code_html", "is_published", "slug", "created_at", "updated_at"]
+    },
+    "ProjectVersion": {
+      "title": "Project Version Snapshot",
+      "description": "Immutable backup snapshot created on every app generation.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document ID."
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Prompt used for this snapshot."
+        },
+        "code_html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "description": "Saved self-contained HTML build."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the version was saved."
+        }
+      },
+      "required": ["project_id", "user_id", "prompt", "code_html", "created_at"]
+    },
+    "ChatMessage": {
+      "title": "Builder Chat Message",
+      "description": "Immutable conversation message inside a project's builder thread.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent project document ID."
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "system"],
+          "description": "Message speaker role."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "Plain text message content."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        }
+      },
+      "required": ["project_id", "user_id", "role", "content", "created_at"]
+    },
+    "PublishedApp": {
+      "title": "Published App Snapshot",
+      "description": "Public read-only snapshot served at /p/:slug without login. Contains zero PII.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source project document ID owned by the publisher."
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Publisher Firebase Auth UID."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Unique lowercase URL slug."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display title of the published app."
+        },
+        "code_html": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500000,
+          "description": "Public self-contained HTML served at /p/:slug."
+        },
+        "published_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first published."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the published build was last updated."
+        }
+      },
+      "required": ["project_id", "user_id", "slug", "name", "code_html", "published_at", "updated_at"]
+    },
+    "GeneratedAppItem": {
+      "title": "Generated App Cloud Record",
+      "description": "Authenticated user-created record (post, message, item, note, order) stored by apps built with RAMBU Pro. Contains no PII email addresses.",
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sanitized identifier scoping records to one generated app."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["post", "message", "item", "comment", "note", "order"],
+          "description": "Logical record category inside the generated app."
+        },
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Creator Firebase Auth UID."
+        },
+        "author_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Non-PII display name shown in feeds and chats."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Optional short title or topic."
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Main record text content."
+        },
+        "media_url": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional HTTPS Firebase Storage URL."
+        },
+        "meta_json": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional serialized JSON metadata (tags, counts, prices)."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": ["app_id", "kind", "user_id", "author_name", "title", "body", "media_url", "meta_json", "created_at", "updated_at"]
+    },
+    "LiveStream": {
+      "title": "WebRTC Live Stream Room",
+      "description": "Active or ended WebRTC live broadcast owned by a host user.",
+      "type": "object",
+      "properties": {
+        "host_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "host_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "host_photo": { "type": "string", "maxLength": 1000 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["live", "ended"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["host_uid", "host_name", "host_photo", "title", "category", "app_id", "status", "created_at", "updated_at"]
+    },
+    "LiveViewer": {
+      "title": "WebRTC Viewer Signaling Record",
+      "description": "SDP offer/answer signaling doc for one viewer watching a live room.",
+      "type": "object",
+      "properties": {
+        "viewer_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "viewer_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["joining", "offer", "connected", "left"] },
+        "offer": { "type": "string", "maxLength": 30000 },
+        "answer": { "type": "string", "maxLength": 30000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["viewer_uid", "viewer_name", "status", "created_at", "updated_at"]
+    },
+    "IceCandidate": {
+      "title": "WebRTC ICE Candidate",
+      "description": "Individual ICE candidate exchanged during peer connection negotiation.",
+      "type": "object",
+      "properties": {
+        "candidate": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["candidate", "created_at"]
+    },
+    "UserBilling": {
+      "title": "User Plan & Daily Quota",
+      "description": "Tracks Free daily generation limit (3/day) and Pro expiration timestamp (proUntil).",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "proUntil": { "type": "string", "format": "date-time" },
+        "pro_code": { "type": "string", "maxLength": 64 },
+        "gen_count_date": { "type": "string", "maxLength": 16 },
+        "gen_count_today": { "type": "integer", "minimum": 0 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "email", "gen_count_date", "gen_count_today", "updated_at"]
+    },
+    "PaymentRequest": {
+      "title": "Mobile Money Payment Request",
+      "description": "Manual Mobile Money upgrade request pending admin approval.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "method": { "type": "string", "enum": ["momo", "bank"] },
+        "transaction_id": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "tx_key": { "type": "string", "minLength": 4, "maxLength": 84, "pattern": "^TX_[A-Z0-9]+$" },
+        "amount": { "type": "number", "minimum": 0.01 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "plan": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "auto_approved": { "type": "boolean" },
+        "matched_sms_id": { "type": "string", "maxLength": 128 },
+        "pro_code": { "type": "string", "maxLength": 64 },
+        "admin_note": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "email", "name", "method", "phone", "transaction_id", "tx_key", "amount", "currency", "plan", "status", "auto_approved", "matched_sms_id", "pro_code", "admin_note", "created_at", "updated_at"]
+    },
+    "ProCode": {
+      "title": "Pro Activation Code",
+      "description": "Unique single-use activation code generated by admin to unlock 30 days of Pro.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "duration_days": { "type": "integer", "minimum": 1, "maximum": 365 },
+        "request_id": { "type": "string", "maxLength": 128 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "used": { "type": "boolean" },
+        "redeemed_by": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "used_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "duration_days", "request_id", "created_by", "used", "redeemed_by", "created_at"]
+    },
+    "Order": {
+      "title": "Generated App Mobile Money Order",
+      "description": "Customer checkout order saved to Firestore by generated shop/social apps.",
+      "type": "object",
+      "properties": {
+        "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customer_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "item_title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "mobile_money_phone": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "transaction_ref": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "paid", "cancelled"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["app_id", "user_id", "customer_name", "item_title", "amount", "currency", "mobile_money_phone", "transaction_ref", "status", "created_at", "updated_at"]
+    },
+    "AgentMessage": {
+      "title": "RAMBU AI Agent Chat Message",
+      "description": "Saved per-user RAMBU AI conversation message with optional grounded sources and executed action records.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "actions_json": { "type": "string", "maxLength": 16000 },
+        "sources_json": { "type": "string", "maxLength": 8000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "role", "content", "actions_json", "sources_json", "created_at"]
+    },
+    "AgentPreferences": {
+      "title": "RAMBU AI Agent User Preferences",
+      "description": "Saved per-user language, tone, and memory notes for RAMBU AI.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "preferred_language": { "type": "string", "maxLength": 60 },
+        "tone": { "type": "string", "enum": ["simple", "normal", "technical"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "preferred_language", "tone", "notes", "updated_at"]
+    },
+    "PaymentAccount": {
+      "title": "Admin Payment Account (MoMo / Bank)",
+      "description": "Receiving Mobile Money number or Bank account managed by Admin for user checkout.",
+      "type": "object",
+      "properties": {
+        "method": { "type": "string", "enum": ["momo", "bank"] },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "account_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "account_number": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "instructions": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["method", "provider", "account_name", "account_number", "currency", "instructions", "active", "updated_at"]
+    },
+    "UsedTransaction": {
+      "title": "Used Transaction Lock",
+      "description": "Permanent marker preventing reuse of any approved MoMo/Bank transaction ID forever.",
+      "type": "object",
+      "properties": {
+        "tx_key": { "type": "string", "minLength": 4, "maxLength": 84 },
+        "transaction_id": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "payment_request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "number", "minimum": 0 },
+        "method": { "type": "string", "enum": ["momo", "bank", "unknown"] },
+        "used_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tx_key", "transaction_id", "payment_request_id", "user_id", "amount", "method", "used_at"]
+    },
+    "SmsInboxItem": {
+      "title": "Incoming Payment SMS Alert",
+      "description": "Parsed MoMo/Bank SMS alert received via Cloud Function or Admin import.",
+      "type": "object",
+      "properties": {
+        "method": { "type": "string", "enum": ["momo", "bank", "unknown"] },
+        "provider": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 12 },
+        "sender_name": { "type": "string", "maxLength": 80 },
+        "sender_phone": { "type": "string", "maxLength": 40 },
+        "transaction_id": { "type": "string", "maxLength": 80 },
+        "tx_key": { "type": "string", "maxLength": 84 },
+        "sms_date": { "type": "string", "maxLength": 60 },
+        "raw_text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["matched", "unmatched", "duplicate", "reviewed"] },
+        "matched_request_id": { "type": "string", "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["method", "provider", "currency", "sender_name", "sender_phone", "transaction_id", "tx_key", "sms_date", "raw_text", "status", "matched_request_id", "created_at"]
+    },
+    "UserNotification": {
+      "title": "User Notification",
+      "description": "Owner-only notification created when a payment is auto-approved, approved, or rejected.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "kind": { "type": "string", "enum": ["payment_approved", "payment_rejected", "info"] },
+        "read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "title", "message", "kind", "read", "created_at"]
+    },
+    "ExchangeRate": {
+      "title": "Currency Exchange Rate vs USD",
+      "description": "Admin-managed exchange rate defining how many units of a currency equal 1 USD for checkout display.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "rate_per_usd": { "type": "number", "minimum": 0.0001 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "rate_per_usd", "updated_at"]
+    }
+  },
+  "firestore": {
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Private user profiles isolated per owner UID."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Private user-owned app builder projects."
+    },
+    "/projects/{projectId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/ProjectVersion" },
+      "description": "Immutable backup build snapshots under a user-owned project."
+    },
+    "/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Immutable builder chat messages under a user-owned project."
+    },
+    "/published_apps/{slug}": {
+      "schema": { "$ref": "#/entities/PublishedApp" },
+      "description": "Publicly readable app snapshots without PII, keyed by unique slug."
+    },
+    "/generated_apps/{appId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/GeneratedAppItem" },
+      "description": "Authenticated cloud records for apps generated by RAMBU Pro, scoped per app_id."
+    },
+    "/lives/{liveId}": {
+      "schema": { "$ref": "#/entities/LiveStream" },
+      "description": "WebRTC live stream rooms created by hosts."
+    },
+    "/lives/{liveId}/viewers/{viewerId}": {
+      "schema": { "$ref": "#/entities/LiveViewer" },
+      "description": "Per-viewer SDP offer/answer signaling docs for WebRTC."
+    },
+    "/lives/{liveId}/viewers/{viewerId}/hostCandidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates trickled from the host peer connection."
+    },
+    "/lives/{liveId}/viewers/{viewerId}/viewerCandidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates trickled from the viewer peer connection."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserBilling" },
+      "description": "User plan expiration (proUntil) and daily free generation counter."
+    },
+    "/paymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Manual Mobile Money upgrade payment requests pending admin review."
+    },
+    "/proCodes/{code}": {
+      "schema": { "$ref": "#/entities/ProCode" },
+      "description": "Single-use Pro activation codes generated by admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Mobile Money checkout orders saved by generated shop/social apps."
+    },
+    "/users/{userId}/ai_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AgentMessage" },
+      "description": "Private per-user RAMBU AI chat history isolated to the owner UID."
+    },
+    "/users/{userId}/ai_preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/AgentPreferences" },
+      "description": "Private per-user RAMBU AI language, tone, and preference memory."
+    },
+    "/paymentAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PaymentAccount" },
+      "description": "Admin-managed MoMo numbers and Bank accounts shown in checkout."
+    },
+    "/usedTransactions/{txKey}": {
+      "schema": { "$ref": "#/entities/UsedTransaction" },
+      "description": "Permanent unique lock preventing reuse of processed transaction IDs."
+    },
+    "/smsInbox/{smsId}": {
+      "schema": { "$ref": "#/entities/SmsInboxItem" },
+      "description": "Admin-only incoming MoMo and Bank SMS alerts for auto-matching and manual review."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Private per-user payment approval and status notifications."
+    },
+    "/exchangeRates/{code}": {
+      "schema": { "$ref": "#/entities/ExchangeRate" },
+      "description": "Admin-managed currency exchange rates vs 1 USD for checkout amount conversion."
+    }
+  }
+}

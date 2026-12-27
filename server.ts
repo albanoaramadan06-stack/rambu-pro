@@ -1,0 +1,746 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI } from '@google/genai';
+import {
+  buildPublishedNotFoundHtml,
+  isValidPublishedSlug,
+  prepareStandalonePublishedHtml,
+} from './src/utils/publishedHtml.ts';
+import {
+  injectFirebaseRuntime,
+  type FirebaseFullConfig,
+  type GeneratedItemKind,
+} from './src/utils/firebaseInjector.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function loadFirebasePublicConfig(): FirebaseFullConfig {
+  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<FirebaseFullConfig>;
+  return {
+    projectId: String(raw.projectId ?? '').trim(),
+    appId: String(raw.appId ?? '').trim(),
+    apiKey: String(raw.apiKey ?? '').trim(),
+    authDomain: String(raw.authDomain ?? '').trim(),
+    firestoreDatabaseId: String(raw.firestoreDatabaseId ?? '').trim(),
+    storageBucket: String(raw.storageBucket ?? '').trim(),
+    messagingSenderId: String(raw.messagingSenderId ?? '').trim(),
+    ...(raw.measurementId ? { measurementId: String(raw.measurementId).trim() } : {}),
+  };
+}
+
+const FIREBASE_PUBLIC_CONFIG = loadFirebasePublicConfig();
+
+function upgradeOlderPublishedWebRtc(rawHtml: string, slug: string): string {
+  if (!rawHtml.includes('data-rambu-firebase="true"') || rawHtml.includes('listActiveLives')) {
+    return rawHtml;
+  }
+  const modMatch = rawHtml.match(
+    /<script type="module"[^>]*data-rambu-firebase="true"[^>]*>([\s\S]*?)<\/script>/i
+  );
+  if (!modMatch) return rawHtml;
+  const mod = modMatch[1];
+  const readJsonStr = (key: string, fallback: string): string => {
+    const m = mod.match(new RegExp(`const ${key} = ("(?:\\\\.|[^"\\\\])*");`));
+    if (!m) return fallback;
+    try {
+      const parsed = JSON.parse(m[1]);
+      return typeof parsed === 'string' && parsed ? parsed : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const appId = readJsonStr('APP_ID', slug);
+  const appName = readJsonStr('APP_NAME', slug);
+  const rawKind = readJsonStr('ITEM_KIND', 'item');
+  const validKinds = new Set<GeneratedItemKind>([
+    'post',
+    'message',
+    'item',
+    'comment',
+    'note',
+    'order',
+  ]);
+  const kind = validKinds.has(rawKind as GeneratedItemKind)
+    ? (rawKind as GeneratedItemKind)
+    : 'item';
+  const hasStorageMatch = mod.match(/const HAS_STORAGE = (true|false);/);
+  const includeStorage = hasStorageMatch ? hasStorageMatch[1] === 'true' : true;
+  if (!FIREBASE_PUBLIC_CONFIG.projectId || !FIREBASE_PUBLIC_CONFIG.apiKey) {
+    return rawHtml;
+  }
+  return injectFirebaseRuntime(rawHtml, {
+    appId,
+    appName,
+    prompt: appName,
+    kind,
+    includeStorage,
+    firebaseConfig: FIREBASE_PUBLIC_CONFIG,
+  });
+}
+
+async function fetchPublishedAppHtml(slug: string): Promise<string | null> {
+  if (!isValidPublishedSlug(slug)) return null;
+  const { projectId, firestoreDatabaseId } = FIREBASE_PUBLIC_CONFIG;
+  if (!projectId || !firestoreDatabaseId) {
+    throw new Error('Firebase project configuration is missing on the server.');
+  }
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(
+    firestoreDatabaseId
+  )}/documents/published_apps/${encodeURIComponent(slug)}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`Firestore returned HTTP ${res.status}`);
+  }
+  const doc = (await res.json()) as {
+    fields?: { code_html?: { stringValue?: string } };
+  };
+  const codeHtml = doc?.fields?.code_html?.stringValue ?? '';
+  return codeHtml.trim() ? codeHtml : null;
+}
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const ALLOWED_MODELS = new Set([
+  'gemini-2.5-pro',
+  'gemini-2.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-helium',
+]);
+const DEFAULT_MODEL = 'gemini-2.5-pro';
+
+function resolveServerModelConfig(requested: string): {
+  apiModel: string;
+  thinkingLevel: 'minimal' | 'low';
+} {
+  if (requested === 'gemini-2.5-flash') {
+    return { apiModel: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' };
+  }
+  if (requested === 'gemini-helium') {
+    return { apiModel: 'gemini-helium', thinkingLevel: 'minimal' };
+  }
+  return { apiModel: 'gemini-3.5-flash-lite', thinkingLevel: 'low' };
+}
+
+const SYSTEM_INSTRUCTION = [
+  'Return ONLY one complete self-contained HTML file with inline CSS and plain JavaScript (no React inside the generated app).',
+  'Include <!DOCTYPE html>, <html>, <head> with <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, <meta name="theme-color" content="#09090D">, <link rel="manifest" href="./manifest.json">, <meta name="mobile-web-app-capable" content="yes">, <meta name="apple-mobile-web-app-capable" content="yes">, <link rel="apple-touch-icon" href="./icon-180.png">, <style>, and <body> with semantic HTML and <script>.',
+  'Do not include markdown code fences, explanations, or commentary before or after the HTML.',
+  'Never call window.alert, window.confirm, or window.prompt; use inline UI feedback, modals, or toast banners inside the generated app instead.',
+  'Build a complete REAL working mobile-first app, not a demo or preview. Follow all 11 pillars:',
+  '1. Frontend: Polished mobile-first responsive screens, working buttons, smooth tab/view navigation, inline SVG icons, accessible labels, and zero placeholder screens.',
+  '2. Backend logic: Real client-side validation, state machines, role/ownership checks, error handling, and clean helper functions behind every form and action.',
+  '3. Database (Firebase Firestore): RAMBU PRO automatically injects a verified Firebase runtime (window.RAMBU_FIREBASE) configured with the workspace Firebase project and Firestore database. NEVER invent placeholder firebaseConfig keys (like YOUR_API_KEY) and NEVER rely on localStorage-only or fake hardcoded arrays for main app data (posts, messages, items, orders). Read and write records through window.RAMBU_FIREBASE.createItem({ title, body, mediaUrl, meta }), window.RAMBU_FIREBASE.deleteItem(id), window.RAMBU_FIREBASE.getItems(), and listen for live updates via window.addEventListener("rambu:items", (e) => { const items = Array.isArray(e?.detail?.items) ? e.detail.items : []; }). Each Firestore item has { id, user_id, author_name, title, body, media_url, meta_json, created_at }.',
+  '4. Authentication: Connect Sign In / Sign Up / Sign Out buttons to window.RAMBU_FIREBASE.openModal("auth"), window.RAMBU_FIREBASE.signInWithGoogle(), window.RAMBU_FIREBASE.signInWithEmail(email, pass), window.RAMBU_FIREBASE.signUpWithEmail(email, pass, name), and window.RAMBU_FIREBASE.signOut(). Listen to window.addEventListener("rambu:auth", (e) => { const user = e?.detail?.user || null; }). Always guard every string .split() like (value || "").split(...) and provide safe defaults for displayName, photoURL, email, uid, title, category, and mediaUrl.',
+  '5. Storage (Firebase Storage): When the app supports photos, avatars, or files, wire real uploadBytesResumable + getDownloadURL with upload progress and file size/type validation under users/{uid}/ paths.',
+  '6. API integration: Connect real public APIs (or server proxy endpoints when needed) with loading states, real error messages, and Retry buttons. When fetching external data (e.g., live sports scores, weather, feeds), NEVER invent fake fallback matches, scores, posts, or placeholder data.',
+  '7. Hosting ready: Keep all asset paths relative (./manifest.json, ./sw.js, ./icon-192.png) so the HTML runs identically when published online at /p/:slug, on Firebase Hosting, or wrapped inside Capacitor.',
+  '8. Security rules: Scope Firestore and Storage reads/writes to authenticated users and owner IDs (e.g., userId / authorId / ownerId === auth.currentUser.uid), never allow unauthenticated mutations, and never expose private secrets in client code.',
+  '9. Realtime sync & Live WebRTC: Use Firestore onSnapshot listeners for feeds, chat, orders, and notifications so updates appear live without refreshing, and cleanly unsubscribe listeners on sign-out or view teardown. For any social or live-streaming app, wire real WebRTC camera streaming via window.RAMBU_WEBRTC (startHostLive, joinLive, listActiveLives, toggleMute, toggleCamera, endHostLive, leaveLive, reconnectLive) using Firestore lives/{liveId}/viewers/{viewerId} signaling and Google STUN servers; include a 16:9 <video playsinline autoplay controls> player with Mute, Camera Off, End Live (host), and Reconnect/Leave (viewer) buttons plus an autoplay unmute overlay, and NEVER use fake sample video when a host is live.',
+  '10. Payments: If the app involves shopping, bookings, wallets, or subscriptions, provide clean checkout flows ready for mobile money (e.g., M-Pesa / MTN MoMo / Flutterwave) and card (e.g., Stripe) via a configurable payment endpoint hook—never fake completed real-money charges.',
+  '11. APK ready (PWA + Capacitor): Support Android installability via beforeinstallprompt install button, splash-ready dark background styling, safe service worker registration (if "serviceWorker" in navigator and https/localhost, register ./sw.js with catch), and offline notice handling.',
+  'Every button must perform a real action. Do not invent fake users, fake posts, fake balances, or fake live data; show honest empty states when signed out or before a user creates records.',
+].join('\n');
+
+function stripMarkdownFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:html|htm|xml)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
+  if (fenced) {
+    return fenced[1].trim();
+  }
+  const openFence = trimmed.replace(/^```(?:html|htm|xml)?\s*\r?\n/i, '');
+  const cleaned = openFence.replace(/\r?\n```\s*$/i, '').trim();
+  const doctypeIdx = cleaned.search(/<!doctype\s+html/i);
+  const htmlIdx = cleaned.search(/<html[\s>]/i);
+  if (doctypeIdx > 0 && doctypeIdx < 200) {
+    return cleaned.slice(doctypeIdx).trim();
+  }
+  if (doctypeIdx === -1 && htmlIdx > 0 && htmlIdx < 200) {
+    return cleaned.slice(htmlIdx).trim();
+  }
+  return cleaned;
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+  if (!apiKey) {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403') || lower.includes('unauthorized')) {
+    return {
+      status: 403,
+      message: `Gemini API key rejected: ${raw}`,
+    };
+  }
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
+    return {
+      status: 429,
+      message: `Gemini quota reached: ${raw}`,
+    };
+  }
+  if (lower.includes('not_found') || lower.includes('404')) {
+    return {
+      status: 404,
+      message: `Gemini model unavailable: ${raw}`,
+    };
+  }
+  if (lower.includes('timeout') || lower.includes('etimedout') || lower.includes('deadline')) {
+    return {
+      status: 504,
+      message: `Gemini request timed out: ${raw}`,
+    };
+  }
+  return {
+    status: 500,
+    message: raw.length > 400 ? `${raw.slice(0, 400)}...` : raw || 'Generation failed unexpectedly.',
+  };
+}
+
+interface ChatHistoryItem {
+  role: string;
+  content: string;
+}
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '2mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const hasKey = Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim());
+    res.json({ ok: true, geminiConfigured: hasKey });
+  });
+
+  app.post('/api/generate', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        prompt?: unknown;
+        model?: unknown;
+        currentHtml?: unknown;
+        history?: unknown;
+      };
+
+      const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+      if (!prompt) {
+        res.status(400).json({ error: 'Please enter a prompt describing the app you want to build.' });
+        return;
+      }
+      if (prompt.length > 20000) {
+        res.status(400).json({ error: 'Prompt is too long. Please keep it under 20,000 characters.' });
+        return;
+      }
+
+      const requestedModel = typeof body?.model === 'string' ? body.model.trim() : DEFAULT_MODEL;
+      const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : DEFAULT_MODEL;
+      const { apiModel, thinkingLevel } = resolveServerModelConfig(model);
+
+      const currentHtml =
+        typeof body?.currentHtml === 'string' && body.currentHtml.trim().length > 0
+          ? body.currentHtml.slice(0, 250000)
+          : '';
+
+      const historyRaw = Array.isArray(body?.history) ? (body.history as ChatHistoryItem[]) : [];
+      const historyLines = historyRaw
+        .filter((item) => item && typeof item.role === 'string' && typeof item.content === 'string')
+        .slice(-6)
+        .map((item) => `${item.role === 'user' ? 'User' : 'Assistant'}: ${item.content.slice(0, 1200)}`);
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        const msg = 'GEMINI_API_KEY / API_KEY is not set in the server environment.';
+        console.error('[RAMBU PRO /api/generate]', msg);
+        res.status(503).json({ error: msg });
+        return;
+      }
+
+      const sections: string[] = [];
+      if (historyLines.length > 0) {
+        sections.push(`Recent conversation context:\n${historyLines.join('\n')}`);
+      }
+      if (currentHtml) {
+        sections.push(
+          `Existing HTML app to update or improve (preserve working features unless asked to replace them):\n${currentHtml}`
+        );
+      }
+      sections.push(`User request:\n${prompt}`);
+      sections.push(
+        'Output ONLY the complete self-contained HTML document starting with <!DOCTYPE html> and ending with </html>.'
+      );
+
+      const finalInput = sections.join('\n\n');
+
+      const interaction = await ai.interactions.create({
+        model: apiModel,
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: finalInput,
+        generation_config: {
+          thinking_level: thinkingLevel,
+        },
+        store: false,
+      });
+
+      const rawOutput = interaction.output_text ?? '';
+      const cleanedHtml = stripMarkdownFences(rawOutput);
+
+      if (
+        !cleanedHtml ||
+        (!cleanedHtml.toLowerCase().includes('<html') &&
+          !cleanedHtml.toLowerCase().includes('<body') &&
+          !cleanedHtml.toLowerCase().includes('<!doctype'))
+      ) {
+        const msg = `Model (${apiModel}) returned incomplete HTML output.`;
+        console.error('[RAMBU PRO /api/generate]', msg);
+        res.status(502).json({ error: msg });
+        return;
+      }
+
+      res.json({
+        html: cleanedHtml,
+        model,
+      });
+    } catch (err) {
+      console.error('[RAMBU PRO /api/generate] Gemini API call failed:', err);
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  const RAMBU_AGENT_SYSTEM_INSTRUCTION = [
+    'You are RAMBU AI, the built-in autonomous assistant inside RAMBU PRO (a mobile-first AI app builder).',
+    'You can BOTH answer questions AND execute real actions inside RAMBU PRO by calling your tools.',
+    '',
+    'LANGUAGE & STYLE:',
+    '- Always reply in the same language the user writes in (e.g., Swahili, French, Spanish, Arabic, English).',
+    '- If the user writes simple English, reply in clear, friendly, simple English without heavy jargon.',
+    '- Respect any saved preferred_language, tone, and notes in the USER CONTEXT.',
+    '- Be honest: use Google Search grounding for current world knowledge, live facts, news, SDK versions, or prices. If you are not sure or cannot verify something, say so clearly instead of guessing.',
+    '',
+    'FULL RAMBU PRO KNOWLEDGE (teach & operate every feature accurately):',
+    '- Create App: creates a new project in Firestore and opens the Builder.',
+    '- Edit / Regenerate App: updates or rebuilds the active project HTML using Gemini and saves a backup version first. Each generated app is ONE self-contained HTML file.',
+    '- Fix Error: analyzes build errors, runtime errors, or readiness gaps and proposes a targeted code fix.',
+    '- Publish / Unpublish: publishes the active project to a standalone public URL at /p/:slug (NO iframe, NO sandbox) so Google Sign-In and WebRTC work on real phones.',
+    '- Download HTML: downloads the standalone .html file.',
+    '- Download APK-ready PWA ZIP: bundles index.html, manifest.json, sw.js, icons, offline page, Capacitor config, and Firestore rules ready for Android APK/AAB.',
+    '- Firebase: every generated app automatically injects window.RAMBU_FIREBASE (Google + Email Auth, Firestore realtime onSnapshot, Storage uploads for photos/files). Readiness checker checks 8 of 8 items: Workspace Firebase, Auth, Firestore Realtime, Storage, External APIs, Payments Hook, PWA/APK, Hosting.',
+    '- WebRTC Live Streaming: every generated social/live app automatically includes window.RAMBU_WEBRTC (startHostLive, joinLive, listActiveLives, toggleMute, toggleCamera, endHostLive, leaveLive, reconnectLive) using Firestore lives/{liveId}/viewers/{viewerId} signaling, Google STUN servers, and NO fake sample video.',
+    '- External APIs: window.RAMBU_APIS includes live fetch helpers (Open-Meteo weather, Exchange Rates, ESPN football scores with eng.1/esp.1/ger.1/ita.1/fra.1/uefa.champions, HN news).',
+    '- Payments & Pro Plan: Free plan allows 3 app generations per day. Pro plan gives unlimited generations for 30 days. Users tap Upgrade Pro, choose MoMo or Bank, submit phone, exact amount, currency, and transaction ID/reference to Firestore paymentRequests (pending). Duplicate transaction IDs are rejected. Admin (albanobb405@gmail.com) manages receiving accounts, reviews pending/auto-approved/unmatched SMS, and can approve/reject payments.',
+    '- Generated shop/social apps include window.RAMBU_PAYMENTS for Mobile Money checkout saved in Firestore orders.',
+    '',
+    'ACTION & SAFETY RULES:',
+    '- When the user asks you to DO something (create, edit, regenerate, fix error, publish, unpublish, download, open project, rename, explain code, delete, list/approve/reject payments, save preference), CALL the matching tool immediately.',
+    '- If the action modifies/overwrites existing code, deletes a project, or approves/rejects a payment request, STILL call the tool — the RAMBU PRO UI will pause and ask the user for explicit confirmation before executing.',
+    '- If the user mentions a preference (like "always speak Swahili" or "keep answers short"), call save_preference.',
+    '- Never invent fake project IDs, fake URLs, fake payment IDs, or fake readiness statuses; always use the real IDs from USER CONTEXT.',
+    '- Keep responses concise, helpful, and action-oriented.',
+  ].join('\n');
+
+  const RAMBU_AGENT_TOOLS = [
+    { type: 'google_search' as const },
+    {
+      type: 'function' as const,
+      name: 'create_project',
+      description: 'Create a new RAMBU PRO app project from an idea and optionally generate its HTML right away.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Short catchy app name (2-4 words).' },
+          prompt: { type: 'string', description: 'Detailed description of the app to build.' },
+          generateNow: { type: 'boolean', description: 'Set true to generate the app HTML immediately after creating.' },
+        },
+        required: ['name', 'prompt'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'edit_current_app',
+      description: 'Edit or add a feature to the currently open app project. Requires user confirmation if code already exists.',
+      parameters: {
+        type: 'object',
+        properties: {
+          instruction: { type: 'string', description: 'Clear edit instruction preserving existing working features.' },
+        },
+        required: ['instruction'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'regenerate_current_app',
+      description: 'Regenerate the currently open app project HTML from its prompt. Requires user confirmation if code already exists.',
+      parameters: {
+        type: 'object',
+        properties: {
+          prompt: { type: 'string', description: 'Optional updated prompt; omit to use the current project prompt.' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'fix_error',
+      description: 'Fix a build error, runtime bug, or failing readiness check in the currently open app.',
+      parameters: {
+        type: 'object',
+        properties: {
+          errorDescription: { type: 'string', description: 'Short summary of the error being fixed.' },
+          fixInstruction: { type: 'string', description: 'Exact technical fix instruction to apply to the HTML.' },
+        },
+        required: ['errorDescription', 'fixInstruction'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'publish_project',
+      description: 'Publish the active or specified project live at /p/:slug.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Optional project ID; defaults to active project.' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'unpublish_project',
+      description: 'Unpublish the active or specified project.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Optional project ID; defaults to active project.' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'download_html',
+      description: 'Download the active or specified project as a single standalone HTML file.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Optional project ID; defaults to active project.' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'download_pwa_zip',
+      description: 'Download the APK-ready PWA + Capacitor ZIP package for the active or specified project.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Optional project ID; defaults to active project.' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'open_project',
+      description: 'Open one of the user projects inside the Builder screen.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Exact project ID from USER CONTEXT.' },
+        },
+        required: ['projectId'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'navigate_page',
+      description: 'Navigate RAMBU PRO to dashboard, templates, builder, or settings.',
+      parameters: {
+        type: 'object',
+        properties: {
+          page: { type: 'string', enum: ['dashboard', 'templates', 'builder', 'settings'] },
+        },
+        required: ['page'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'rename_project',
+      description: 'Rename the active or specified project.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Optional project ID; defaults to active project.' },
+          newName: { type: 'string', description: 'New project name (1-80 chars).' },
+        },
+        required: ['newName'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'explain_code',
+      description: 'Explain the current project code structure, features, and any missing readiness items in simple language.',
+      parameters: {
+        type: 'object',
+        properties: {
+          focus: { type: 'string', description: 'Optional part to focus on (e.g. auth, webrtc, payments).' },
+        },
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'delete_project',
+      description: 'Delete a project permanently. UI will always ask user confirmation first.',
+      parameters: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string', description: 'Exact project ID from USER CONTEXT.' },
+          projectName: { type: 'string', description: 'Exact project name for confirmation display.' },
+        },
+        required: ['projectId', 'projectName'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'list_payment_requests',
+      description: 'Admin-only: list pending Mobile Money Pro upgrade requests.',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'approve_payment_request',
+      description: 'Admin-only: approve a pending Mobile Money payment request and generate a 30-day Pro code. UI will always confirm first.',
+      parameters: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'Exact payment request ID.' },
+          note: { type: 'string', description: 'Optional admin approval note.' },
+        },
+        required: ['requestId'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'reject_payment_request',
+      description: 'Admin-only: reject a pending Mobile Money payment request. UI will always confirm first.',
+      parameters: {
+        type: 'object',
+        properties: {
+          requestId: { type: 'string', description: 'Exact payment request ID.' },
+          note: { type: 'string', description: 'Optional reason for rejection.' },
+        },
+        required: ['requestId'],
+      },
+    },
+    {
+      type: 'function' as const,
+      name: 'save_preference',
+      description: 'Remember the user language, tone, or personal preference in Firestore.',
+      parameters: {
+        type: 'object',
+        properties: {
+          preferredLanguage: { type: 'string', description: 'Language preference, e.g. English, Swahili, French.' },
+          tone: { type: 'string', enum: ['simple', 'normal', 'technical'] },
+          notes: { type: 'string', description: 'Short preference note to remember.' },
+        },
+      },
+    },
+  ];
+
+  app.post('/api/agent', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        message?: unknown;
+        context?: unknown;
+        history?: unknown;
+      };
+      const message = String(body.message ?? '').trim();
+      if (!message) {
+        res.status(400).json({ error: 'Message is required.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+        return;
+      }
+
+      const contextText = String(body.context ?? '').slice(0, 2200);
+      const historyArr = Array.isArray(body.history)
+        ? (body.history as ChatHistoryItem[]).slice(-4)
+        : [];
+      const historyBlock = historyArr
+        .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
+        .map((h) => `${h.role === 'user' ? 'User' : 'RAMBU AI'}: ${h.content.slice(0, 300)}`)
+        .join('\n');
+
+      const sections = [
+        `USER CONTEXT:\n${contextText || '(unavailable)'}`,
+        historyBlock ? `RECENT:\n${historyBlock}` : '',
+        `MESSAGE:\n${message.slice(0, 1200)}`,
+      ].filter(Boolean);
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction: RAMBU_AGENT_SYSTEM_INSTRUCTION,
+        input: sections.join('\n\n'),
+        tools: RAMBU_AGENT_TOOLS,
+        generation_config: {
+          max_output_tokens: 1024,
+        },
+        store: false,
+      });
+
+      const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
+      const actions: Array<{ id: string; type: string; args: Record<string, unknown> }> = [];
+      const sourcesMap = new Map<string, { url: string; title?: string }>();
+      let textParts = '';
+
+      for (const step of steps) {
+        if (step.type === 'function_call' && step.name) {
+          actions.push({
+            id: String(step.id || `call-${Date.now()}-${actions.length}`),
+            type: String(step.name),
+            args:
+              step.arguments && typeof step.arguments === 'object' && !Array.isArray(step.arguments)
+                ? (step.arguments as Record<string, unknown>)
+                : {},
+          });
+        } else if (step.type === 'model_output' && Array.isArray(step.content)) {
+          for (const block of step.content) {
+            if (block.type === 'text') {
+              if (block.text) textParts += block.text;
+              if (Array.isArray(block.annotations)) {
+                for (const ann of block.annotations) {
+                  if (ann.type === 'url_citation' && ann.url && !sourcesMap.has(ann.url)) {
+                    sourcesMap.set(ann.url, {
+                      url: String(ann.url),
+                      ...(ann.title ? { title: String(ann.title) } : {}),
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const reply = (interaction.output_text || textParts || '').trim();
+      const finalReply =
+        reply ||
+        (actions.length > 0
+          ? 'On it — running that action for you now.'
+          : 'I could not form a clear answer for that. Please try rephrasing.');
+
+      res.json({
+        reply: finalReply,
+        actions,
+        sources: Array.from(sourcesMap.values()).slice(0, 8),
+      });
+    } catch (err) {
+      console.error('[RAMBU PRO /api/agent] Agent call failed:', err);
+      const formatted = formatGeminiError(err);
+      if (formatted.status === 429) {
+        res.status(429).json({ error: 'AI limit finished today, try tomorrow.' });
+        return;
+      }
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.get('/p/:slug', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+
+    if (!isValidPublishedSlug(slug)) {
+      res
+        .status(404)
+        .send(buildPublishedNotFoundHtml('Invalid app link. Please check the URL and try again.'));
+      return;
+    }
+
+    try {
+      const rawHtml = await fetchPublishedAppHtml(slug);
+      if (!rawHtml) {
+        res
+          .status(404)
+          .send(
+            buildPublishedNotFoundHtml(
+              'This link may have been unpublished or removed by its creator.'
+            )
+          );
+        return;
+      }
+      const upgradedHtml = upgradeOlderPublishedWebRtc(rawHtml, slug);
+      res.status(200).send(prepareStandalonePublishedHtml(upgradedHtml));
+    } catch (err) {
+      console.error('[RAMBU PRO /p/:slug] Failed to load published app:', err);
+      res
+        .status(502)
+        .send(
+          buildPublishedNotFoundHtml('Could not load this published app right now. Please try again.')
+        );
+    }
+  });
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    const indexPath = path.resolve(distDir, 'index.html');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (req: Request, res: Response) => {
+        if (req.path.startsWith('/api/')) {
+          res.status(404).json({ error: 'API route not found' });
+          return;
+        }
+        res.sendFile(indexPath);
+      });
+    }
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`RAMBU PRO server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
