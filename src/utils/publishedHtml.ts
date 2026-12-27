@@ -933,11 +933,31 @@ export function prepareStandalonePublishedHtml(rawHtml: string): string {
   let html = String(rawHtml ?? '').trim();
   if (!html) return '';
 
-  // Never trigger false sandbox detection on standalone HTTP/HTTPS published pages
+  // Never trigger false sandbox detection or legacy dev/admin overlays on standalone pages
   html = html.replace(
     /const\s+IS_OPAQUE_ORIGIN\s*=\s*[^;]+;/g,
     'const IS_OPAQUE_ORIGIN = false;'
   );
+  html = html.replace(
+    /Google Sign-In is blocked inside this preview frame\.[^'"]*/g,
+    'Optional sign-in is unavailable here. You can keep using the app as a guest.'
+  );
+  html = html.replace(
+    /Email Sign-(?:Up|In) is blocked inside this preview frame\.[^'"]*/g,
+    'Optional sign-in is unavailable here. You can keep using the app as a guest.'
+  );
+  html = html.replace(
+    /Preview frame is isolated\.[^'"]*/g,
+    ''
+  );
+  if (html.includes('rfb-fab') && !html.includes('data-rambu-hide-dev="true"')) {
+    const hideDevStyle = '<style data-rambu-hide-dev="true">.rfb-fab,.rfb-tabs,.rfb-note{display:none!important;}</style>';
+    if (/<\/head>/i.test(html)) {
+      html = html.replace(/<\/head>/i, `${hideDevStyle}\n</head>`);
+    } else {
+      html = `${hideDevStyle}\n${html}`;
+    }
+  }
 
   // Guard any unguarded .email.split(...) occurrences across generated scripts
   html = html.replace(

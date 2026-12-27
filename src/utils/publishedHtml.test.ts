@@ -34,6 +34,12 @@ test('prepareStandalonePublishedHtml disables false opaque-origin sandbox checks
   </script></body></html>`;
   const out2 = prepareStandalonePublishedHtml(input2);
   assert.ok(out2.includes('const IS_OPAQUE_ORIGIN = false;'));
+
+  const legacyHtml = `<!DOCTYPE html><html><head></head><body><button class="rfb-fab">Firebase Cloud</button><div class="rfb-tabs"></div><div class="rfb-note">Preview frame is isolated.</div><script>const err = "Google Sign-In is blocked inside this preview frame. Open published link.";</script></body></html>`;
+  const cleaned = prepareStandalonePublishedHtml(legacyHtml);
+  assert.ok(cleaned.includes('data-rambu-hide-dev="true"'));
+  assert.equal(cleaned.includes('Google Sign-In is blocked inside this preview frame'), false);
+  assert.equal(cleaned.includes('Preview frame is isolated.'), false);
 });
 
 test('prepareStandalonePublishedHtml stacks 16:9 Live Room above chat, opens host camera via getUserMedia when Media URL is empty, supports MP4/HLS, and provides End Live for host', async () => {

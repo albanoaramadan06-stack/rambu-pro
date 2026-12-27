@@ -1021,24 +1021,15 @@ function buildWalletHtml(title: string, safePrompt: string): string {
 function buildSocialHtml(title: string, safePrompt: string): string {
   const body = `
   <section id="view-feed" class="view active">
-    <div id="auth-banner" class="card card-accent" style="margin-bottom:12px;">
-      <div class="row">
-        <div>
-          <strong id="auth-banner-title">Sign in to view &amp; publish posts</strong>
-          <div id="auth-banner-sub" class="small">Google &amp; Email login synced to Firestore</div>
-        </div>
-        <button id="auth-banner-btn" class="btn btn-primary" type="button" onclick="openCloudAuth()">Sign In</button>
-      </div>
-    </div>
     <div id="feed-list"></div>
   </section>
   <section id="view-create" class="view">
     <form id="post-form" class="card">
       <h2 style="margin-bottom:10px;">Create Post</h2>
       <div class="field"><label for="post-tag">Topic</label><select id="post-tag"><option>General</option><option>Design</option><option>Build</option><option>Launch</option></select></div>
-      <div class="field"><label for="post-text">What are you sharing?</label><textarea id="post-text" required maxlength="4000" placeholder="Share an update saved live to Firestore..."></textarea></div>
-      <div class="field"><label for="post-file">Attach photo (Firebase Storage, optional)</label><input id="post-file" type="file" accept="image/*" /></div>
-      <button id="post-submit-btn" class="btn btn-primary" style="width:100%;" type="submit">Publish Post to Firestore</button>
+      <div class="field"><label for="post-text">What are you sharing?</label><textarea id="post-text" required maxlength="4000" placeholder="Share an update..."></textarea></div>
+      <div class="field"><label for="post-file">Attach photo (optional)</label><input id="post-file" type="file" accept="image/*" /></div>
+      <button id="post-submit-btn" class="btn btn-primary" style="width:100%;" type="submit">Post</button>
     </form>
   </section>
   <section id="view-explore" class="view">
@@ -1072,26 +1063,26 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       </div>
     </div>
     <form id="go-live-form" class="card">
-      <h2 style="margin-bottom:8px;">Go Live (WebRTC)</h2>
-      <p class="small" style="margin-bottom:10px;">Broadcast straight from your camera to viewers on any phone using Firestore signaling.</p>
+      <h2 style="margin-bottom:8px;">Go Live</h2>
+      <p class="small" style="margin-bottom:10px;">Broadcast straight from your camera to viewers on any phone.</p>
       <div class="field"><label for="live-title">Stream title</label><input id="live-title" maxlength="120" placeholder="What are you streaming?" required /></div>
       <div class="field"><label for="live-category">Category</label><select id="live-category"><option>General</option><option>Music</option><option>Sports</option><option>Gaming</option><option>Q&amp;A</option></select></div>
       <button id="go-live-btn" class="btn btn-primary" style="width:100%;" type="submit">Go Live Now</button>
     </form>
     <div class="card">
       <h3 style="margin-bottom:8px;">Active Live Streams</h3>
-      <div id="active-lives-list"><p class="muted">Sign in to discover live streams.</p></div>
+      <div id="active-lives-list"><p class="muted">No live streams right now.</p></div>
     </div>
   </section>
   <section id="view-profile" class="view">
     <div class="card card-accent">
       <div class="row" style="justify-content:flex-start;">
-        <div class="avatar" id="profile-avatar">?</div>
-        <div><h3 id="profile-name">Guest</h3><p id="profile-sub" class="small">Not signed in</p></div>
+        <div class="avatar" id="profile-avatar">G</div>
+        <div><h3 id="profile-name">Guest</h3><p id="profile-sub" class="small">Using app as guest · Sign in is optional</p></div>
       </div>
       <p class="muted" style="margin-top:10px;">${safePrompt}</p>
       <div class="row" style="margin-top:12px;">
-        <button id="profile-auth-btn" class="btn btn-primary" type="button" onclick="openCloudAuth()">Sign In / Account</button>
+        <button id="profile-auth-btn" class="btn btn-primary" type="button" onclick="openCloudAuth()">Sign In (optional)</button>
         <button id="profile-out-btn" class="btn" type="button" style="display:none;" onclick="doSignOut()">Sign Out</button>
       </div>
     </div>
@@ -1120,7 +1111,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     return Math.floor(s/86400) + 'd ago';
   }
   window.openCloudAuth = function(){
-    if(window.RAMBU_FIREBASE) window.RAMBU_FIREBASE.openModal(cloudUser ? 'data' : 'auth');
+    if(window.RAMBU_FIREBASE) window.RAMBU_FIREBASE.openModal('auth');
   };
   window.doSignOut = async function(){
     if(window.RAMBU_FIREBASE){ await window.RAMBU_FIREBASE.signOut(); toast('Signed out'); }
@@ -1131,51 +1122,44 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     catch(e){ toast(e && e.message ? e.message : 'Delete failed'); }
   };
   function postCardHtml(p){
-    var author = esc(p.author_name || 'Member');
+    var author = esc(p.author_name || 'Guest');
     var topic = esc(p.title || 'Post');
     var body = esc(p.body || '');
-    var img = (p.media_url && String(p.media_url).indexOf('https://') === 0)
-      ? '<img src="'+esc(p.media_url)+'" alt="'+topic+'" style="width:100%;max-height:260px;object-fit:cover;border-radius:10px;margin-bottom:10px;border:1px solid #262634;" />'
+    var rawImg = String(p.media_url || '');
+    var img = (rawImg.indexOf('https://') === 0 || rawImg.indexOf('data:image/') === 0)
+      ? '<img src="'+esc(rawImg)+'" alt="'+topic+'" style="width:100%;max-height:260px;object-fit:cover;border-radius:10px;margin-bottom:10px;border:1px solid #262634;" />'
       : '';
-    var canDel = cloudUser && p.user_id === cloudUser.uid;
+    var canDel = (cloudUser && p.user_id === cloudUser.uid) || (!cloudUser && p.user_id === 'guest');
     var delBtn = canDel
       ? '<button type="button" class="btn" style="padding:6px 10px;font-size:11px;color:#fda4af;border-color:rgba(244,63,94,0.4);" onclick="deleteCloudPost(\\''+esc(p.id)+'\\')">Delete</button>'
       : '';
     return '<div class="card" style="margin-bottom:12px;"><div class="row" style="margin-bottom:8px;"><div class="row" style="justify-content:flex-start;"><div class="avatar">'+author.slice(0,2).toUpperCase()+'</div><div><strong>'+author+'</strong><div class="small">'+topic+' · '+fmtAgo(p.created_at)+'</div></div></div>'+delBtn+'</div>'+img+'<p style="font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">'+body+'</p></div>';
   }
   function render(){
-    var bTitle = document.getElementById('auth-banner-title');
-    var bSub = document.getElementById('auth-banner-sub');
-    var bBtn = document.getElementById('auth-banner-btn');
     var pAvatar = document.getElementById('profile-avatar');
     var pName = document.getElementById('profile-name');
     var pSub = document.getElementById('profile-sub');
     var pOut = document.getElementById('profile-out-btn');
+    var pAuth = document.getElementById('profile-auth-btn');
     if(cloudUser){
       var dn = String(cloudUser.displayName || '').trim() || (String(cloudUser.email || '').split('@')[0] || 'Member');
-      bTitle.textContent = dn;
-      bSub.textContent = 'Live Firestore feed synced (' + posts.length + ')';
-      bBtn.textContent = 'Cloud Panel';
       pAvatar.textContent = dn.slice(0,2).toUpperCase();
       pName.textContent = dn;
-      pSub.textContent = cloudUser.email || 'Signed in with Firebase';
+      pSub.textContent = cloudUser.email || 'Signed in';
       pOut.style.display = 'inline-flex';
+      if(pAuth) pAuth.style.display = 'none';
     } else {
-      bTitle.textContent = 'Sign in to view & publish posts';
-      bSub.textContent = 'Google & Email login synced to Firestore';
-      bBtn.textContent = 'Sign In';
-      pAvatar.textContent = '?';
+      pAvatar.textContent = 'G';
       pName.textContent = 'Guest';
-      pSub.textContent = 'Sign in to save posts permanently';
+      pSub.textContent = 'Using app as guest · Sign in is optional';
       pOut.style.display = 'none';
+      if(pAuth) pAuth.style.display = 'inline-flex';
     }
     var feedEl = document.getElementById('feed-list');
-    if(!cloudUser){
-      feedEl.innerHTML = '<div class="card"><p class="muted">Sign in with Google or Email to load the live Firestore feed and share posts that persist after refresh.</p></div>';
-    } else if(feedErr){
+    if(feedErr){
       feedEl.innerHTML = '<div class="card"><p class="muted" style="color:#fda4af;">'+esc(feedErr)+'</p></div>';
     } else if(!posts.length){
-      feedEl.innerHTML = '<div class="card"><p class="muted">No posts in Firestore yet. Open the Create tab to publish the first post.</p></div>';
+      feedEl.innerHTML = '<div class="card"><p class="muted">No posts yet. Open the Create tab to share the first post.</p></div>';
     } else {
       feedEl.innerHTML = posts.map(postCardHtml).join('');
     }
@@ -1183,17 +1167,13 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var filtered = posts.filter(function(p){
       return !q || String(p.body||'').toLowerCase().includes(q) || String(p.title||'').toLowerCase().includes(q) || String(p.author_name||'').toLowerCase().includes(q);
     });
-    document.getElementById('explore-list').innerHTML = filtered.length ? filtered.map(postCardHtml).join('') : '<p class="muted">'+(cloudUser ? 'No matching posts.' : 'Sign in to explore live posts.')+'</p>';
-    var mine = cloudUser ? posts.filter(function(p){ return p.user_id === cloudUser.uid; }) : [];
-    document.getElementById('my-posts-list').innerHTML = mine.length ? mine.map(postCardHtml).join('') : '<p class="muted">'+(cloudUser ? 'You have not published any posts yet.' : 'Sign in to see your posts.')+'</p>';
+    document.getElementById('explore-list').innerHTML = filtered.length ? filtered.map(postCardHtml).join('') : '<p class="muted">No matching posts yet.</p>';
+    var mine = cloudUser ? posts.filter(function(p){ return p.user_id === cloudUser.uid; }) : posts.filter(function(p){ return p.user_id === 'guest'; });
+    document.getElementById('my-posts-list').innerHTML = mine.length ? mine.map(postCardHtml).join('') : '<p class="muted">You have not created any posts yet.</p>';
   }
   document.getElementById('post-form').onsubmit = async function(e){
     e.preventDefault();
-    if(!window.RAMBU_FIREBASE || !cloudUser){
-      toast('Please sign in first to publish');
-      openCloudAuth();
-      return;
-    }
+    if(!window.RAMBU_FIREBASE) return;
     var text = document.getElementById('post-text').value.trim();
     if(!text) return;
     var btn = document.getElementById('post-submit-btn');
@@ -1211,7 +1191,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
         mediaUrl: mediaUrl
       });
       e.target.reset();
-      toast('Post saved to Firestore');
+      toast('Post shared');
       switchTab('feed');
     } catch(err){
       toast(err && err.message ? err.message : 'Failed to save post');
@@ -1266,7 +1246,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var listEl = document.getElementById('active-lives-list');
     if(!listEl) return;
     if(!cloudUser){
-      listEl.innerHTML = '<p class="muted">Sign in with Google or Email to watch or start a live stream.</p>';
+      listEl.innerHTML = '<p class="muted">No live streams right now. Sign in from Profile to broadcast your camera.</p>';
       return;
     }
     if(!activeLives.length){

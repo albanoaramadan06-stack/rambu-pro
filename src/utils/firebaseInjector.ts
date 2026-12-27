@@ -130,9 +130,20 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
 
   const uploadFnBody = includeStorage
     ? `async function uploadFile(file, onProgress) {
-    if (!currentUser) throw new Error('Sign in first to upload files.');
     if (!file) return '';
     if (file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB.');
+    if (!currentUser) {
+      if (file.size > 2 * 1024 * 1024) throw new Error('Guest uploads must be under 2 MB.');
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof onProgress === 'function') onProgress(100);
+          resolve(typeof reader.result === 'string' ? reader.result : '');
+        };
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+    }
     const safeName = String(file.name || 'upload').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
     const path = 'users/' + currentUser.uid + '/' + APP_ID + '/' + Date.now() + '-' + safeName;
     const storageRef = ref(storage, path);
@@ -158,48 +169,25 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     });
   }`
     : `async function uploadFile() {
-    throw new Error('Enable Storage in your prompt (photos/files) to upload attachments.');
+    throw new Error('File uploads are not enabled for this app.');
   }`;
 
   const styleBlock = `<style data-rambu-firebase="true">
-  .rfb-fab {
-    position: fixed;
-    right: 12px;
-    bottom: 78px;
-    z-index: 9990;
-    min-height: 40px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1px solid rgba(124, 58, 237, 0.55);
-    background: rgba(17, 17, 24, 0.94);
-    color: #f4f3f8;
-    font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
-    backdrop-filter: blur(8px);
-  }
-  .rfb-fab:hover { border-color: #facc15; }
-  .rfb-dot { width: 8px; height: 8px; border-radius: 999px; background: #facc15; flex-shrink: 0; }
-  .rfb-dot.on { background: #34d399; }
   .rfb-backdrop {
     position: fixed;
     inset: 0;
     z-index: 9995;
-    background: rgba(0, 0, 0, 0.78);
+    background: rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(4px);
     display: none;
     align-items: center;
     justify-content: center;
-    padding: 14px;
+    padding: 16px;
   }
   .rfb-backdrop.open { display: flex; }
   .rfb-panel {
     width: 100%;
-    max-width: 440px;
-    max-height: 86vh;
+    max-width: 380px;
     background: #111118;
     color: #f4f3f8;
     border: 1px solid #262634;
@@ -208,7 +196,7 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     flex-direction: column;
     overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   }
   .rfb-head {
     display: flex;
@@ -219,63 +207,34 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     border-bottom: 1px solid #262634;
   }
   .rfb-title { font-size: 15px; font-weight: 700; margin: 0; }
-  .rfb-sub { font-size: 11px; color: #a6a3b8; margin-top: 2px; }
+  .rfb-sub { font-size: 12px; color: #a6a3b8; margin-top: 2px; }
   .rfb-close {
     min-width: 34px; min-height: 34px; border-radius: 10px; border: 1px solid #262634;
     background: #181822; color: #f4f3f8; cursor: pointer; font-size: 16px;
   }
-  .rfb-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #262634; }
-  .rfb-tab {
-    min-height: 40px; border: 0; background: transparent; color: #a6a3b8; font-size: 11px;
-    font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; padding: 0 4px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .rfb-tab.active { color: #f4f3f8; border-bottom-color: #facc15; }
-  .rfb-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .rfb-note {
-    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(250, 204, 21, 0.35);
-    background: rgba(250, 204, 21, 0.08); color: #fde68a; font-size: 12px; line-height: 1.45;
-  }
+  .rfb-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
   .rfb-err {
-    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(244, 63, 94, 0.45);
+    padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(244, 63, 94, 0.4);
     background: rgba(244, 63, 94, 0.12); color: #fecdd3; font-size: 12px; line-height: 1.4;
   }
   .rfb-ok {
-    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(52, 211, 153, 0.4);
+    padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(52, 211, 153, 0.35);
     background: rgba(52, 211, 153, 0.1); color: #a7f3d0; font-size: 12px;
   }
-  .rfb-input, .rfb-textarea {
+  .rfb-input {
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px;
     border: 1px solid #262634; background: #09090d; color: #f4f3f8; font-size: 13px;
     font-family: inherit;
   }
-  .rfb-textarea { min-height: 76px; resize: vertical; }
-  .rfb-input:focus, .rfb-textarea:focus { outline: none; border-color: #7c3aed; }
+  .rfb-input:focus { outline: none; border-color: #7c3aed; }
   .rfb-btn {
     min-height: 42px; padding: 0 14px; border-radius: 10px; border: 1px solid #262634;
     background: #181822; color: #f4f3f8; font-size: 13px; font-weight: 600; cursor: pointer;
     width: 100%;
   }
   .rfb-btn-primary { background: #facc15; color: #09090d; border-color: #facc15; font-weight: 700; }
-  .rfb-btn-purple { background: #221836; border-color: rgba(124, 58, 237, 0.55); color: #f4f3f8; }
   .rfb-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .rfb-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .rfb-list { display: flex; flex-direction: column; gap: 10px; }
-  .rfb-card {
-    border: 1px solid #262634; background: #0d0d14; border-radius: 12px; padding: 12px;
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .rfb-card-meta { font-size: 11px; color: #a6a3b8; }
-  .rfb-card-title { font-size: 13px; font-weight: 700; color: #f4f3f8; }
-  .rfb-card-body { font-size: 13px; color: #d6d3e2; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-  .rfb-card-img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; border: 1px solid #262634; }
-  .rfb-del {
-    min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(244, 63, 94, 0.4);
-    background: transparent; color: #fda4af; font-size: 11px; font-weight: 600; cursor: pointer;
-  }
-  .rfb-progress { height: 6px; border-radius: 999px; background: #1e1e2b; overflow: hidden; }
-  .rfb-progress > div { height: 100%; background: #facc15; width: 0%; transition: width 0.15s; }
-  .rfb-file-label { font-size: 11px; color: #a6a3b8; display: block; margin-bottom: 4px; }
 </style>`;
 
   const scriptBlock = `<script type="module" data-rambu-firebase="true" data-app-id="${escapeAttr(appId)}">
@@ -374,8 +333,26 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
 
   ${uploadFnBody}
 
+  const GUEST_ITEMS_KEY = 'rambu_guest_items_' + APP_ID;
+  const GUEST_ORDERS_KEY = 'rambu_guest_orders_' + APP_ID;
+
+  function loadGuestList(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveGuestList(key, list) {
+    try {
+      localStorage.setItem(key, JSON.stringify(list.slice(0, 100)));
+    } catch (_) {}
+  }
+
   async function createItem(input) {
-    if (!currentUser) throw new Error('Please sign in first to save to Firestore.');
     const title = String(input && input.title != null ? input.title : '').trim().slice(0, 140);
     const body = String(input && input.body != null ? input.body : '').trim().slice(0, 4000);
     if (!title && !body) throw new Error('Enter a message or description.');
@@ -385,6 +362,27 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
       metaJson = JSON.stringify((input && input.meta) || {}).slice(0, 2000);
     } catch (_) {
       metaJson = '{}';
+    }
+    if (!currentUser) {
+      const guestItem = {
+        id: 'guest_' + Date.now() + '_' + Math.random().toString(16).slice(2, 7),
+        app_id: APP_ID,
+        kind: ITEM_KIND,
+        user_id: 'guest',
+        author_name: 'Guest',
+        title,
+        body,
+        media_url: (input && typeof input.mediaUrl === 'string' && input.mediaUrl.indexOf('data:image/') === 0) ? input.mediaUrl : mediaUrl,
+        meta_json: metaJson,
+        created_at: { seconds: Math.floor(Date.now() / 1000) },
+        updated_at: { seconds: Math.floor(Date.now() / 1000) }
+      };
+      const list = loadGuestList(GUEST_ITEMS_KEY);
+      list.unshift(guestItem);
+      saveGuestList(GUEST_ITEMS_KEY, list);
+      items = list;
+      notifyItems(null);
+      return { id: guestItem.id };
     }
     const colRef = collection(db, 'generated_apps', APP_ID, 'items');
     return addDoc(colRef, {
@@ -402,7 +400,22 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   }
 
   async function updateItem(itemId, patch) {
-    if (!currentUser) throw new Error('Please sign in first.');
+    if (!currentUser) {
+      const list = loadGuestList(GUEST_ITEMS_KEY).map((it) => {
+        if (it.id !== String(itemId)) return it;
+        const next = Object.assign({}, it);
+        if (patch && patch.title !== undefined) next.title = String(patch.title).slice(0, 140);
+        if (patch && patch.body !== undefined) next.body = String(patch.body).slice(0, 4000);
+        if (patch && patch.mediaUrl !== undefined) next.media_url = safeUrl(patch.mediaUrl);
+        if (patch && patch.meta !== undefined) next.meta_json = JSON.stringify(patch.meta || {}).slice(0, 2000);
+        next.updated_at = { seconds: Math.floor(Date.now() / 1000) };
+        return next;
+      });
+      saveGuestList(GUEST_ITEMS_KEY, list);
+      items = list;
+      notifyItems(null);
+      return;
+    }
     const docRef = doc(db, 'generated_apps', APP_ID, 'items', String(itemId));
     const payload = {
       author_name: safeDisplayName(currentUser),
@@ -418,7 +431,13 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   }
 
   async function deleteItem(itemId) {
-    if (!currentUser) throw new Error('Please sign in first.');
+    if (!currentUser) {
+      const list = loadGuestList(GUEST_ITEMS_KEY).filter((it) => it.id !== String(itemId));
+      saveGuestList(GUEST_ITEMS_KEY, list);
+      items = list;
+      notifyItems(null);
+      return;
+    }
     const docRef = doc(db, 'generated_apps', APP_ID, 'items', String(itemId));
     return deleteDoc(docRef);
   }
@@ -433,7 +452,8 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   function startItemsListener() {
     stopItemsListener();
     if (!currentUser) {
-      items = [];
+      items = loadGuestList(GUEST_ITEMS_KEY);
+      cloudError = '';
       notifyItems(null);
       renderCloudUI();
       return;
@@ -457,8 +477,9 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
         renderCloudUI();
       },
       (err) => {
-        cloudError = err && err.message ? err.message : 'Could not sync Firestore data.';
-        notifyItems(cloudError);
+        cloudError = err && err.message ? err.message : '';
+        items = loadGuestList(GUEST_ITEMS_KEY);
+        notifyItems(null);
         renderCloudUI();
       }
     );
@@ -466,14 +487,14 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
 
   async function signInWithGoogleFn() {
     if (IS_OPAQUE_ORIGIN) {
-      throw new Error('Google Sign-In is blocked inside this preview frame. Open the Published link or Download HTML to sign in.');
+      throw new Error('Optional sign-in is unavailable here. You can keep using the app as a guest.');
     }
     return signInWithPopup(auth, googleProvider);
   }
 
   async function signUpWithEmailFn(email, password, displayName) {
     if (IS_OPAQUE_ORIGIN) {
-      throw new Error('Email Sign-Up is blocked inside this preview frame. Open the Published link or Download HTML to sign in.');
+      throw new Error('Optional sign-in is unavailable here. You can keep using the app as a guest.');
     }
     const cred = await createUserWithEmailAndPassword(auth, String(email).trim(), String(password));
     const cleanName = String(displayName || '').trim().slice(0, 80);
@@ -485,28 +506,17 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
 
   async function signInWithEmailFn(email, password) {
     if (IS_OPAQUE_ORIGIN) {
-      throw new Error('Email Sign-In is blocked inside this preview frame. Open the Published link or Download HTML to sign in.');
+      throw new Error('Optional sign-in is unavailable here. You can keep using the app as a guest.');
     }
     return signInWithEmailAndPassword(auth, String(email).trim(), String(password));
   }
 
-  // Mount sleek floating Cloud Auth & Firestore Dock
-  const fab = document.createElement('button');
-  fab.type = 'button';
-  fab.className = 'rfb-fab';
-  fab.setAttribute('aria-label', 'Open Firebase account and cloud data');
-  const fabDot = document.createElement('span');
-  fabDot.className = 'rfb-dot';
-  const fabText = document.createElement('span');
-  fabText.textContent = 'Sign In';
-  fab.appendChild(fabDot);
-  fab.appendChild(fabText);
-
+  // Optional sign-in dialog only
   const backdrop = document.createElement('div');
   backdrop.className = 'rfb-backdrop';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
-  backdrop.setAttribute('aria-label', APP_NAME + ' Firebase Cloud');
+  backdrop.setAttribute('aria-label', 'Optional sign in');
 
   const panel = document.createElement('div');
   panel.className = 'rfb-panel';
@@ -516,72 +526,43 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   const headLeft = document.createElement('div');
   const headTitle = document.createElement('div');
   headTitle.className = 'rfb-title';
-  headTitle.textContent = APP_NAME + ' · Firebase Cloud';
+  headTitle.textContent = 'Sign in (optional)';
   const headSub = document.createElement('div');
   headSub.className = 'rfb-sub';
-  headSub.textContent = 'Realtime Firestore sync & Auth';
+  headSub.textContent = 'Keep using ' + APP_NAME + ' as a guest or sign in to sync.';
   headLeft.appendChild(headTitle);
   headLeft.appendChild(headSub);
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'rfb-close';
-  closeBtn.setAttribute('aria-label', 'Close cloud panel');
+  closeBtn.setAttribute('aria-label', 'Close sign in dialog');
   closeBtn.textContent = '×';
   head.appendChild(headLeft);
   head.appendChild(closeBtn);
-
-  const tabs = document.createElement('div');
-  tabs.className = 'rfb-tabs';
-  const tabAuth = document.createElement('button');
-  tabAuth.type = 'button';
-  tabAuth.className = 'rfb-tab active';
-  tabAuth.textContent = 'Account';
-  const tabData = document.createElement('button');
-  tabData.type = 'button';
-  tabData.className = 'rfb-tab';
-  tabData.textContent = LABEL_PLURAL;
-  const tabApis = document.createElement('button');
-  tabApis.type = 'button';
-  tabApis.className = 'rfb-tab';
-  tabApis.textContent = 'APIs';
-  const tabPay = document.createElement('button');
-  tabPay.type = 'button';
-  tabPay.className = 'rfb-tab';
-  tabPay.textContent = 'Pay';
-  tabs.appendChild(tabAuth);
-  tabs.appendChild(tabData);
-  tabs.appendChild(tabApis);
-  tabs.appendChild(tabPay);
 
   const bodyEl = document.createElement('div');
   bodyEl.className = 'rfb-body';
 
   panel.appendChild(head);
-  panel.appendChild(tabs);
   panel.appendChild(bodyEl);
   backdrop.appendChild(panel);
-  document.body.appendChild(fab);
   document.body.appendChild(backdrop);
 
-  let activeTab = 'auth';
   let authMode = 'login';
   let statusErr = '';
   let statusOk = '';
   let cloudError = '';
-  let uploadPct = 0;
-  let apiLoading = false;
-  let apiResultText = '';
-  let apiErrorText = '';
-  let checkoutDraft = { itemTitle: APP_NAME + ' Order', amount: 5, currency: 'USD' };
-  let myOrders = [];
+  let myOrders = loadGuestList(GUEST_ORDERS_KEY);
   let ordersLoaded = false;
 
   function openModal(tab) {
-    if (tab === 'data' || tab === 'auth' || tab === 'apis' || tab === 'pay') activeTab = tab;
-    backdrop.classList.add('open');
-    if (activeTab === 'pay' && currentUser && !ordersLoaded) {
-      refreshMyOrders().catch(() => {});
+    // Only optional end-user sign-in is exposed; developer/admin panels stay hidden from normal users
+    if (tab && tab !== 'auth') {
+      return;
     }
+    statusErr = '';
+    statusOk = '';
+    backdrop.classList.add('open');
     renderCloudUI();
   }
 
@@ -589,19 +570,8 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     backdrop.classList.remove('open');
   }
 
-  fab.addEventListener('click', () => openModal(currentUser ? 'data' : 'auth'));
   closeBtn.addEventListener('click', closeModal);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
-  tabAuth.addEventListener('click', () => { activeTab = 'auth'; statusErr = ''; statusOk = ''; renderCloudUI(); });
-  tabData.addEventListener('click', () => { activeTab = 'data'; statusErr = ''; statusOk = ''; renderCloudUI(); });
-  tabApis.addEventListener('click', () => { activeTab = 'apis'; statusErr = ''; statusOk = ''; renderCloudUI(); });
-  tabPay.addEventListener('click', () => {
-    activeTab = 'pay';
-    statusErr = '';
-    statusOk = '';
-    if (currentUser && !ordersLoaded) refreshMyOrders().catch(() => {});
-    renderCloudUI();
-  });
 
   function makeMsg(cls, text) {
     const el = document.createElement('div');
@@ -611,532 +581,126 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   }
 
   function renderCloudUI() {
-    fabDot.className = currentUser ? 'rfb-dot on' : 'rfb-dot';
-    fabText.textContent = currentUser
-      ? safeDisplayName(currentUser).slice(0, 14) + ' · ' + items.length
-      : 'Sign In';
-    tabAuth.className = activeTab === 'auth' ? 'rfb-tab active' : 'rfb-tab';
-    tabData.className = activeTab === 'data' ? 'rfb-tab active' : 'rfb-tab';
-    tabApis.className = activeTab === 'apis' ? 'rfb-tab active' : 'rfb-tab';
-    tabPay.className = activeTab === 'pay' ? 'rfb-tab active' : 'rfb-tab';
-    tabData.textContent = LABEL_PLURAL + (currentUser ? ' (' + items.length + ')' : '');
-
+    if (!backdrop.classList.contains('open')) return;
     bodyEl.textContent = '';
 
-    if (IS_OPAQUE_ORIGIN) {
-      bodyEl.appendChild(
-        makeMsg(
-          'rfb-note',
-          'Preview frame is isolated. Open the Published link (or Download HTML) to sign in with Google/Email and sync live data with Firestore.'
-        )
-      );
-    }
     if (statusErr) bodyEl.appendChild(makeMsg('rfb-err', statusErr));
     if (statusOk) bodyEl.appendChild(makeMsg('rfb-ok', statusOk));
 
-    if (activeTab === 'apis') {
-      const intro = document.createElement('div');
-      intro.className = 'rfb-card-meta';
-      intro.textContent = 'Live external HTTPS APIs with loading and error states (no fake data, no private keys in client).';
-      bodyEl.appendChild(intro);
-
-      const grid = document.createElement('div');
-      grid.style.display = 'grid';
-      grid.style.gridTemplateColumns = '1fr 1fr';
-      grid.style.gap = '8px';
-
-      const runApi = async (label, fn) => {
-        apiLoading = true;
-        apiErrorText = '';
-        apiResultText = 'Loading ' + label + '...';
-        renderCloudUI();
+    if (currentUser) {
+      bodyEl.appendChild(makeMsg('rfb-ok', 'Signed in as ' + safeDisplayName(currentUser)));
+      const outBtn = document.createElement('button');
+      outBtn.type = 'button';
+      outBtn.className = 'rfb-btn';
+      outBtn.textContent = 'Sign Out';
+      outBtn.onclick = async () => {
+        outBtn.disabled = true;
         try {
-          const data = await fn();
-          apiResultText = JSON.stringify(data, null, 2).slice(0, 1200);
+          await signOut(auth);
+          closeModal();
         } catch (err) {
-          apiErrorText = label + ' failed: ' + (err && err.message ? err.message : 'Network error');
-          apiResultText = '';
-        } finally {
-          apiLoading = false;
+          statusErr = err && err.message ? err.message : 'Could not sign out.';
           renderCloudUI();
         }
       };
-
-      const weatherBtn = document.createElement('button');
-      weatherBtn.type = 'button';
-      weatherBtn.className = 'rfb-btn rfb-btn-purple';
-      weatherBtn.textContent = 'Weather (Open-Meteo)';
-      weatherBtn.disabled = apiLoading;
-      weatherBtn.onclick = () => runApi('Weather', () => fetchWeather(-6.7924, 39.2083));
-
-      const fxBtn = document.createElement('button');
-      fxBtn.type = 'button';
-      fxBtn.className = 'rfb-btn rfb-btn-purple';
-      fxBtn.textContent = 'Exchange Rates';
-      fxBtn.disabled = apiLoading;
-      fxBtn.onclick = () => runApi('Exchange Rates', () => fetchExchangeRates('USD'));
-
-      const newsBtn = document.createElement('button');
-      newsBtn.type = 'button';
-      newsBtn.className = 'rfb-btn';
-      newsBtn.textContent = 'Tech News';
-      newsBtn.disabled = apiLoading;
-      newsBtn.onclick = () => runApi('News', () => fetchNews('technology'));
-
-      const scoresBtn = document.createElement('button');
-      scoresBtn.type = 'button';
-      scoresBtn.className = 'rfb-btn';
-      scoresBtn.textContent = 'Football Scores';
-      scoresBtn.disabled = apiLoading;
-      scoresBtn.onclick = () => runApi('Football', () => fetchFootballScores('eng.1'));
-
-      grid.appendChild(weatherBtn);
-      grid.appendChild(fxBtn);
-      grid.appendChild(newsBtn);
-      grid.appendChild(scoresBtn);
-      bodyEl.appendChild(grid);
-
-      if (apiErrorText) bodyEl.appendChild(makeMsg('rfb-err', apiErrorText));
-      if (apiResultText) {
-        const pre = document.createElement('pre');
-        pre.style.cssText = 'margin:0;padding:10px;border-radius:10px;background:#09090d;border:1px solid #262634;color:#d6d3e2;font-size:11px;overflow:auto;max-height:220px;white-space:pre-wrap;word-break:break-word;';
-        pre.textContent = apiResultText;
-        bodyEl.appendChild(pre);
-      }
+      bodyEl.appendChild(outBtn);
       return;
     }
 
-    if (activeTab === 'pay') {
-      if (!currentUser) {
-        bodyEl.appendChild(makeMsg('rfb-note', 'Sign in on the Account tab to submit a Mobile Money checkout order saved in Firestore.'));
-        const goAuthPay = document.createElement('button');
-        goAuthPay.type = 'button';
-        goAuthPay.className = 'rfb-btn rfb-btn-primary';
-        goAuthPay.textContent = 'Go to Sign In';
-        goAuthPay.onclick = () => { activeTab = 'auth'; renderCloudUI(); };
-        bodyEl.appendChild(goAuthPay);
-        return;
-      }
-
-      const payForm = document.createElement('form');
-      payForm.style.display = 'flex';
-      payForm.style.flexDirection = 'column';
-      payForm.style.gap = '8px';
-
-      const itemIn = document.createElement('input');
-      itemIn.className = 'rfb-input';
-      itemIn.type = 'text';
-      itemIn.required = true;
-      itemIn.placeholder = 'Item or order name';
-      itemIn.value = checkoutDraft.itemTitle || '';
-
-      const amtRow = document.createElement('div');
-      amtRow.style.display = 'grid';
-      amtRow.style.gridTemplateColumns = '2fr 1fr';
-      amtRow.style.gap = '8px';
-
-      const amtIn = document.createElement('input');
-      amtIn.className = 'rfb-input';
-      amtIn.type = 'number';
-      amtIn.step = '0.01';
-      amtIn.min = '0';
-      amtIn.required = true;
-      amtIn.placeholder = 'Amount';
-      amtIn.value = String(checkoutDraft.amount != null ? checkoutDraft.amount : 5);
-
-      const curIn = document.createElement('input');
-      curIn.className = 'rfb-input';
-      curIn.type = 'text';
-      curIn.maxLength = 12;
-      curIn.placeholder = 'USD';
-      curIn.value = checkoutDraft.currency || 'USD';
-
-      amtRow.appendChild(amtIn);
-      amtRow.appendChild(curIn);
-
-      const phoneIn = document.createElement('input');
-      phoneIn.className = 'rfb-input';
-      phoneIn.type = 'tel';
-      phoneIn.required = true;
-      phoneIn.placeholder = 'Mobile Money number (e.g. +255712345678)';
-
-      const refIn = document.createElement('input');
-      refIn.className = 'rfb-input';
-      refIn.type = 'text';
-      refIn.placeholder = 'Transaction reference (optional)';
-
-      const payBtn = document.createElement('button');
-      payBtn.type = 'submit';
-      payBtn.className = 'rfb-btn rfb-btn-primary';
-      payBtn.textContent = 'Checkout with Mobile Money';
-
-      payForm.appendChild(itemIn);
-      payForm.appendChild(amtRow);
-      payForm.appendChild(phoneIn);
-      payForm.appendChild(refIn);
-      payForm.appendChild(payBtn);
-
-      payForm.onsubmit = async (e) => {
-        e.preventDefault();
-        statusErr = '';
-        statusOk = '';
-        payBtn.disabled = true;
-        try {
-          await createOrder({
-            itemTitle: itemIn.value,
-            amount: Number(amtIn.value || 0),
-            currency: curIn.value || 'USD',
-            mobileMoneyPhone: phoneIn.value,
-            transactionRef: refIn.value,
-            customerName: safeDisplayName(currentUser)
-          });
-          statusOk = 'Order saved to Firestore (status: pending).';
-          phoneIn.value = '';
-          refIn.value = '';
-          await refreshMyOrders();
-        } catch (err) {
-          statusErr = err && err.message ? err.message : 'Checkout failed.';
-        } finally {
-          payBtn.disabled = false;
-          renderCloudUI();
-        }
-      };
-      bodyEl.appendChild(payForm);
-
-      const oList = document.createElement('div');
-      oList.className = 'rfb-list';
-      if (myOrders.length) {
-        myOrders.forEach((ord) => {
-          const card = document.createElement('div');
-          card.className = 'rfb-card';
-          const t = document.createElement('div');
-          t.className = 'rfb-card-title';
-          t.textContent = (ord.item_title || 'Order') + ' · ' + ord.amount + ' ' + (ord.currency || 'USD');
-          const m = document.createElement('div');
-          m.className = 'rfb-card-meta';
-          m.textContent = (ord.mobile_money_phone || '') + ' · Status: ' + (ord.status || 'pending');
-          card.appendChild(t);
-          card.appendChild(m);
-          oList.appendChild(card);
-        });
-      } else {
-        const emptyO = document.createElement('div');
-        emptyO.className = 'rfb-card-meta';
-        emptyO.textContent = 'No Mobile Money orders placed yet.';
-        oList.appendChild(emptyO);
-      }
-      bodyEl.appendChild(oList);
-      return;
-    }
-
-    if (activeTab === 'auth') {
-      if (currentUser) {
-        const card = document.createElement('div');
-        card.className = 'rfb-card';
-        const nm = document.createElement('div');
-        nm.className = 'rfb-card-title';
-        nm.textContent = safeDisplayName(currentUser);
-        const em = document.createElement('div');
-        em.className = 'rfb-card-meta';
-        em.textContent = currentUser.email || 'Signed in with Firebase Auth';
-        const dbMeta = document.createElement('div');
-        dbMeta.className = 'rfb-card-meta';
-        dbMeta.textContent = 'Cloud DB: ' + FIREBASE_CONFIG.projectId + ' / ' + APP_ID;
-        card.appendChild(nm);
-        card.appendChild(em);
-        card.appendChild(dbMeta);
-        bodyEl.appendChild(card);
-
-        const openDataBtn = document.createElement('button');
-        openDataBtn.type = 'button';
-        openDataBtn.className = 'rfb-btn rfb-btn-primary';
-        openDataBtn.textContent = 'Open Live ' + LABEL_PLURAL;
-        openDataBtn.onclick = () => { activeTab = 'data'; renderCloudUI(); };
-        bodyEl.appendChild(openDataBtn);
-
-        const outBtn = document.createElement('button');
-        outBtn.type = 'button';
-        outBtn.className = 'rfb-btn';
-        outBtn.textContent = 'Sign Out';
-        outBtn.onclick = async () => {
-          try {
-            await signOut(auth);
-            statusOk = 'Signed out.';
-            statusErr = '';
-          } catch (e) {
-            statusErr = e && e.message ? e.message : 'Sign-out failed.';
-          }
-          renderCloudUI();
-        };
-        bodyEl.appendChild(outBtn);
-        return;
-      }
-
-      const gBtn = document.createElement('button');
-      gBtn.type = 'button';
-      gBtn.className = 'rfb-btn rfb-btn-purple';
-      gBtn.textContent = 'Continue with Google';
-      gBtn.onclick = async () => {
-        statusErr = '';
-        statusOk = '';
-        gBtn.disabled = true;
-        try {
-          await signInWithGoogleFn();
-          statusOk = 'Signed in with Google.';
-          activeTab = 'data';
-        } catch (e) {
-          statusErr = e && e.message ? e.message : 'Google sign-in failed.';
-        } finally {
-          gBtn.disabled = false;
-          renderCloudUI();
-        }
-      };
-      bodyEl.appendChild(gBtn);
-
-      const form = document.createElement('form');
-      form.style.display = 'flex';
-      form.style.flexDirection = 'column';
-      form.style.gap = '8px';
-
-      let nameInput = null;
-      if (authMode === 'signup') {
-        nameInput = document.createElement('input');
-        nameInput.className = 'rfb-input';
-        nameInput.type = 'text';
-        nameInput.placeholder = 'Display name (optional)';
-        form.appendChild(nameInput);
-      }
-
-      const emailInput = document.createElement('input');
-      emailInput.className = 'rfb-input';
-      emailInput.type = 'email';
-      emailInput.required = true;
-      emailInput.placeholder = 'Email address';
-
-      const passInput = document.createElement('input');
-      passInput.className = 'rfb-input';
-      passInput.type = 'password';
-      passInput.required = true;
-      passInput.minLength = 6;
-      passInput.placeholder = 'Password (min 6 characters)';
-
-      const submitBtn = document.createElement('button');
-      submitBtn.type = 'submit';
-      submitBtn.className = 'rfb-btn rfb-btn-primary';
-      submitBtn.textContent = authMode === 'signup' ? 'Create Account' : 'Sign In with Email';
-
-      form.appendChild(emailInput);
-      form.appendChild(passInput);
-      form.appendChild(submitBtn);
-
-      form.onsubmit = async (e) => {
-        e.preventDefault();
-        statusErr = '';
-        statusOk = '';
-        submitBtn.disabled = true;
-        try {
-          if (authMode === 'signup') {
-            await signUpWithEmailFn(emailInput.value, passInput.value, nameInput ? nameInput.value : '');
-            statusOk = 'Account created!';
-          } else {
-            await signInWithEmailFn(emailInput.value, passInput.value);
-            statusOk = 'Signed in!';
-          }
-          activeTab = 'data';
-        } catch (err) {
-          statusErr = err && err.message ? err.message : 'Authentication failed.';
-        } finally {
-          submitBtn.disabled = false;
-          renderCloudUI();
-        }
-      };
-      bodyEl.appendChild(form);
-
-      const toggleBtn = document.createElement('button');
-      toggleBtn.type = 'button';
-      toggleBtn.className = 'rfb-btn';
-      toggleBtn.textContent =
-        authMode === 'signup' ? 'Already have an account? Sign In' : 'New here? Create Email Account';
-      toggleBtn.onclick = () => {
-        authMode = authMode === 'signup' ? 'login' : 'signup';
-        statusErr = '';
-        statusOk = '';
-        renderCloudUI();
-      };
-      bodyEl.appendChild(toggleBtn);
-      return;
-    }
-
-    // Live Firestore Data Tab
-    if (!currentUser) {
-      bodyEl.appendChild(
-        makeMsg('rfb-note', 'Sign in on the Account tab to create and sync live ' + LABEL_PLURAL.toLowerCase() + ' in Firestore.')
-      );
-      const goAuth = document.createElement('button');
-      goAuth.type = 'button';
-      goAuth.className = 'rfb-btn rfb-btn-primary';
-      goAuth.textContent = 'Go to Sign In';
-      goAuth.onclick = () => { activeTab = 'auth'; renderCloudUI(); };
-      bodyEl.appendChild(goAuth);
-      return;
-    }
-
-    if (cloudError) {
-      bodyEl.appendChild(makeMsg('rfb-err', cloudError));
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'rfb-btn';
-      retryBtn.textContent = 'Retry Sync';
-      retryBtn.onclick = () => startItemsListener();
-      bodyEl.appendChild(retryBtn);
-    }
-
-    const createForm = document.createElement('form');
-    createForm.style.display = 'flex';
-    createForm.style.flexDirection = 'column';
-    createForm.style.gap = '8px';
-
-    const titleIn = document.createElement('input');
-    titleIn.className = 'rfb-input';
-    titleIn.type = 'text';
-    titleIn.maxLength = 140;
-    titleIn.placeholder = LABEL_SINGULAR + ' title or topic (optional)';
-
-    const bodyIn = document.createElement('textarea');
-    bodyIn.className = 'rfb-textarea';
-    bodyIn.required = true;
-    bodyIn.maxLength = 4000;
-    bodyIn.placeholder = 'Write a new ' + LABEL_SINGULAR.toLowerCase() + ' saved to Firestore...';
-
-    let fileIn = null;
-    let progWrap = null;
-    let progBar = null;
-    if (HAS_STORAGE) {
-      const fLabel = document.createElement('label');
-      fLabel.className = 'rfb-file-label';
-      fLabel.textContent = 'Attach photo or file (Firebase Storage, optional)';
-      fileIn = document.createElement('input');
-      fileIn.type = 'file';
-      fileIn.accept = 'image/*,.pdf,.txt';
-      fileIn.style.fontSize = '12px';
-      fileIn.style.color = '#a6a3b8';
-      progWrap = document.createElement('div');
-      progWrap.className = 'rfb-progress';
-      progWrap.style.display = 'none';
-      progBar = document.createElement('div');
-      progWrap.appendChild(progBar);
-      createForm.appendChild(titleIn);
-      createForm.appendChild(bodyIn);
-      createForm.appendChild(fLabel);
-      createForm.appendChild(fileIn);
-      createForm.appendChild(progWrap);
-    } else {
-      createForm.appendChild(titleIn);
-      createForm.appendChild(bodyIn);
-    }
-
-    const postBtn = document.createElement('button');
-    postBtn.type = 'submit';
-    postBtn.className = 'rfb-btn rfb-btn-primary';
-    postBtn.textContent = 'Save ' + LABEL_SINGULAR + ' to Firestore';
-    createForm.appendChild(postBtn);
-
-    createForm.onsubmit = async (e) => {
-      e.preventDefault();
+    const googleBtn = document.createElement('button');
+    googleBtn.type = 'button';
+    googleBtn.className = 'rfb-btn rfb-btn-primary';
+    googleBtn.textContent = 'Continue with Google';
+    googleBtn.onclick = async () => {
       statusErr = '';
-      statusOk = '';
-      postBtn.disabled = true;
+      googleBtn.disabled = true;
       try {
-        let mediaUrl = '';
-        if (fileIn && fileIn.files && fileIn.files[0]) {
-          if (progWrap && progBar) {
-            progWrap.style.display = 'block';
-            progBar.style.width = '5%';
-          }
-          mediaUrl = await uploadFile(fileIn.files[0], (pct) => {
-            uploadPct = pct;
-            if (progBar) progBar.style.width = uploadPct + '%';
-          });
-        }
-        await createItem({ title: titleIn.value, body: bodyIn.value, mediaUrl });
-        statusOk = LABEL_SINGULAR + ' saved to Firestore!';
-        titleIn.value = '';
-        bodyIn.value = '';
-        if (fileIn) fileIn.value = '';
-        if (progWrap) progWrap.style.display = 'none';
+        await signInWithGoogleFn();
+        closeModal();
       } catch (err) {
-        statusErr = err && err.message ? err.message : 'Failed to save to Firestore.';
-      } finally {
-        postBtn.disabled = false;
+        statusErr = err && err.message ? err.message : 'Could not sign in right now.';
         renderCloudUI();
+      } finally {
+        googleBtn.disabled = false;
       }
     };
-    bodyEl.appendChild(createForm);
+    bodyEl.appendChild(googleBtn);
 
-    const listEl = document.createElement('div');
-    listEl.className = 'rfb-list';
-    if (!items.length) {
-      const empty = document.createElement('div');
-      empty.className = 'rfb-card';
-      const emptyTxt = document.createElement('div');
-      emptyTxt.className = 'rfb-card-meta';
-      emptyTxt.textContent = 'No ' + LABEL_PLURAL.toLowerCase() + ' saved yet. Create the first one above.';
-      empty.appendChild(emptyTxt);
-      listEl.appendChild(empty);
-    } else {
-      items.forEach((it) => {
-        const card = document.createElement('div');
-        card.className = 'rfb-card';
-        const top = document.createElement('div');
-        top.className = 'rfb-row';
-        const meta = document.createElement('span');
-        meta.className = 'rfb-card-meta';
-        meta.textContent = (it.author_name || 'Member') + ' · ' + formatAgo(it.created_at);
-        top.appendChild(meta);
-        if (currentUser && it.user_id === currentUser.uid) {
-          const del = document.createElement('button');
-          del.type = 'button';
-          del.className = 'rfb-del';
-          del.textContent = 'Delete';
-          del.onclick = async () => {
-            del.disabled = true;
-            try {
-              await deleteItem(it.id);
-              statusOk = LABEL_SINGULAR + ' deleted.';
-              statusErr = '';
-            } catch (err) {
-              statusErr = err && err.message ? err.message : 'Could not delete item.';
-              renderCloudUI();
-            }
-          };
-          top.appendChild(del);
-        }
-        card.appendChild(top);
-        if (it.title) {
-          const ttl = document.createElement('div');
-          ttl.className = 'rfb-card-title';
-          ttl.textContent = it.title;
-          card.appendChild(ttl);
-        }
-        if (it.body) {
-          const bd = document.createElement('div');
-          bd.className = 'rfb-card-body';
-          bd.textContent = it.body;
-          card.appendChild(bd);
-        }
-        const safeImg = safeUrl(it.media_url);
-        if (safeImg) {
-          const img = document.createElement('img');
-          img.className = 'rfb-card-img';
-          img.src = safeImg;
-          img.alt = it.title || LABEL_SINGULAR + ' attachment';
-          img.loading = 'lazy';
-          card.appendChild(img);
-        }
-        listEl.appendChild(card);
-      });
+    const form = document.createElement('form');
+    form.style.display = 'flex';
+    form.style.flexDirection = 'column';
+    form.style.gap = '8px';
+
+    let nameIn = null;
+    if (authMode === 'signup') {
+      nameIn = document.createElement('input');
+      nameIn.className = 'rfb-input';
+      nameIn.type = 'text';
+      nameIn.placeholder = 'Your name';
+      nameIn.required = true;
+      form.appendChild(nameIn);
     }
-    bodyEl.appendChild(listEl);
+
+    const emailIn = document.createElement('input');
+    emailIn.className = 'rfb-input';
+    emailIn.type = 'email';
+    emailIn.placeholder = 'Email address';
+    emailIn.required = true;
+    form.appendChild(emailIn);
+
+    const passIn = document.createElement('input');
+    passIn.className = 'rfb-input';
+    passIn.type = 'password';
+    passIn.placeholder = 'Password';
+    passIn.minLength = 6;
+    passIn.required = true;
+    form.appendChild(passIn);
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'submit';
+    submitBtn.className = 'rfb-btn';
+    submitBtn.textContent = authMode === 'signup' ? 'Create Account' : 'Sign in with Email';
+    form.appendChild(submitBtn);
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      statusErr = '';
+      submitBtn.disabled = true;
+      try {
+        if (authMode === 'signup') {
+          await signUpWithEmailFn(emailIn.value, passIn.value, nameIn ? nameIn.value : '');
+        } else {
+          await signInWithEmailFn(emailIn.value, passIn.value);
+        }
+        closeModal();
+      } catch (err) {
+        statusErr = err && err.message ? err.message : 'Sign-in failed.';
+        renderCloudUI();
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+    bodyEl.appendChild(form);
+
+    const row = document.createElement('div');
+    row.className = 'rfb-row';
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'rfb-btn';
+    toggleBtn.textContent = authMode === 'signup' ? 'Have an account?' : 'Create account';
+    toggleBtn.onclick = () => {
+      authMode = authMode === 'signup' ? 'login' : 'signup';
+      statusErr = '';
+      renderCloudUI();
+    };
+    const guestBtn = document.createElement('button');
+    guestBtn.type = 'button';
+    guestBtn.className = 'rfb-btn';
+    guestBtn.textContent = 'Continue as Guest';
+    guestBtn.onclick = closeModal;
+    row.appendChild(toggleBtn);
+    row.appendChild(guestBtn);
+    bodyEl.appendChild(row);
   }
 
   // ---------------------------------------------------------------------------
@@ -1188,7 +752,6 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   // Mobile Money Payments Hook (saves real orders in Firestore /orders)
   // ---------------------------------------------------------------------------
   async function createOrder(input) {
-    if (!currentUser) throw new Error('Sign in first to place a Mobile Money order.');
     const itemTitle = String((input && input.itemTitle) || '').trim().slice(0, 140);
     const mobileMoneyPhone = String((input && input.mobileMoneyPhone) || '').trim().slice(0, 40);
     if (!itemTitle) throw new Error('Enter an item name for checkout.');
@@ -1197,7 +760,27 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     if (!isFinite(amount) || amount < 0) throw new Error('Enter a valid order amount.');
     const currency = String((input && input.currency) || 'USD').trim().toUpperCase().slice(0, 12) || 'USD';
     const transactionRef = String((input && input.transactionRef) || '').trim().slice(0, 80);
-    const customerName = String((input && input.customerName) || safeDisplayName(currentUser)).trim().slice(0, 100) || 'Member';
+    const customerName = String((input && input.customerName) || (currentUser ? safeDisplayName(currentUser) : 'Guest')).trim().slice(0, 100) || 'Guest';
+    if (!currentUser) {
+      const guestOrder = {
+        id: 'guest_order_' + Date.now(),
+        app_id: APP_ID,
+        user_id: 'guest',
+        customer_name: customerName,
+        item_title: itemTitle,
+        amount,
+        currency,
+        mobile_money_phone: mobileMoneyPhone,
+        transaction_ref: transactionRef,
+        status: 'pending',
+        created_at: { seconds: Math.floor(Date.now() / 1000) }
+      };
+      const list = loadGuestList(GUEST_ORDERS_KEY);
+      list.unshift(guestOrder);
+      saveGuestList(GUEST_ORDERS_KEY, list);
+      myOrders = list;
+      return { id: guestOrder.id };
+    }
     return addDoc(collection(db, 'orders'), {
       app_id: APP_ID,
       user_id: currentUser.uid,
@@ -1215,9 +798,9 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
 
   async function refreshMyOrders() {
     if (!currentUser) {
-      myOrders = [];
-      ordersLoaded = false;
-      return [];
+      myOrders = loadGuestList(GUEST_ORDERS_KEY);
+      ordersLoaded = true;
+      return myOrders;
     }
     const q = query(collection(db, 'orders'), where('user_id', '==', currentUser.uid), limit(30));
     const snap = await getDocs(q);
@@ -1230,12 +813,12 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   }
 
   function openCheckout(opts) {
-    checkoutDraft = {
+    const detail = {
       itemTitle: String((opts && opts.itemTitle) || APP_NAME + ' Order').slice(0, 140),
       amount: Number((opts && opts.amount) != null ? opts.amount : 5),
       currency: String((opts && opts.currency) || 'USD').toUpperCase().slice(0, 12)
     };
-    openModal('pay');
+    window.dispatchEvent(new CustomEvent('rambu:checkout', { detail }));
   }
 
   // ---------------------------------------------------------------------------

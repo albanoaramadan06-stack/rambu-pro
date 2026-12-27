@@ -113,6 +113,16 @@ test('injectFirebaseRuntime injects real config, Google/Email Auth, Firestore on
   // 1 <style> + 1 <script>
   assert.equal(matches.length, 2);
 
+  // No developer/admin panels or preview-frame blocked notices inside generated apps
+  assert.equal(injectedOnce.includes('rfb-fab'), false);
+  assert.equal(injectedOnce.includes('rfb-tabs'), false);
+  assert.equal(injectedOnce.includes('rfb-note'), false);
+  assert.equal(injectedOnce.includes('Firebase Cloud'), false);
+  assert.equal(injectedOnce.includes('preview frame'), false);
+  assert.equal(injectedOnce.includes('is blocked'), false);
+  assert.equal(injectedOnce.includes('auth-banner'), false);
+  assert.equal(injectedOnce.includes('Cloud Panel'), false);
+
   // Every script tag in the generated Social app has valid JS syntax
   const scripts = [...injectedOnce.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length >= 2);
