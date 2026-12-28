@@ -1727,7 +1727,6 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     toast('Left live room');
   };
   window.socialSendHeart = async function(){
-    if(!cloudUser){ toast('Sign in to send hearts'); openCloudAuth(); return; }
     if(!activeLiveId || !window.RAMBU_WEBRTC) return;
     try { await window.RAMBU_WEBRTC.sendLiveHeart(activeLiveId); }
     catch(err){ toast(err && err.message ? err.message : 'Could not send heart'); }
@@ -1762,7 +1761,6 @@ function buildSocialHtml(title: string, safePrompt: string): string {
   };
   window.socialAcceptCohost = async function(){
     if(!pendingCohostInvite || !window.RAMBU_WEBRTC) return;
-    if(!cloudUser){ toast('Sign in to co-host'); openCloudAuth(); return; }
     var inv = pendingCohostInvite;
     document.getElementById('cohost-invite-banner').style.display = 'none';
     await cleanupActiveLive();
@@ -1800,7 +1798,6 @@ function buildSocialHtml(title: string, safePrompt: string): string {
   };
   document.getElementById('live-comment-form').onsubmit = async function(e){
     e.preventDefault();
-    if(!cloudUser){ toast('Sign in to comment'); openCloudAuth(); return; }
     var inp = document.getElementById('live-comment-input');
     var txt = (inp.value || '').trim();
     if(!txt || !activeLiveId || !window.RAMBU_WEBRTC) return;
@@ -1875,7 +1872,6 @@ function buildSocialHtml(title: string, safePrompt: string): string {
   };
   document.getElementById('go-live-form').onsubmit = async function(e){
     e.preventDefault();
-    if(!cloudUser){ toast('Sign in first to go live'); openCloudAuth(); return; }
     if(!window.RAMBU_WEBRTC || typeof window.RAMBU_WEBRTC.startHostLive !== 'function'){
       toast('Live streaming is still loading'); return;
     }
@@ -1885,7 +1881,8 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     btn.disabled = true;
     try {
       await cleanupActiveLive();
-      var liveId = 'live_' + cloudUser.uid.slice(0, 8) + '_' + Date.now();
+      var activeUser = cloudUser || { uid: 'guest_' + Math.random().toString(36).slice(2, 10), displayName: 'Guest' };
+      var liveId = 'live_' + activeUser.uid.slice(0, 8) + '_' + Date.now();
       activeLiveRole = 'host';
       activeLiveId = liveId;
       activeLiveTitle = titleTxt;

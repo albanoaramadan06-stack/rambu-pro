@@ -638,6 +638,15 @@ export function injectPwaAndGpsRuntime(
     bar.className = 'rpwa-bar';
     bar.setAttribute('data-rambu-ui', 'pwa-gps');
 
+    setInterval(function(){
+      try {
+        var modalsOpen = document.querySelector('.rpwa-modal-bg.open, .rtrk-bg.open, .rfb-backdrop.open, #social-profile-modal[style*="display: flex"], #social-profile-modal[style*="display:flex"], [role="dialog"][style*="display: flex"], [role="dialog"][style*="display:flex"]');
+        if (bar) {
+          bar.style.display = modalsOpen ? 'none' : 'flex';
+        }
+      } catch(_){}
+    }, 200);
+
     if (SHOW_QUICK_GPS) {
       var gpsBtn = document.createElement('button');
       gpsBtn.type = 'button';

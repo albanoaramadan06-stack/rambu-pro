@@ -1085,6 +1085,14 @@ export function injectSatelliteTrackerRuntime(
     btn.textContent = 'Live Map';
     btn.addEventListener('click', function () { open('map'); });
     document.body.appendChild(btn);
+    setInterval(function(){
+      try {
+        var modalsOpen = document.querySelector('.rpwa-modal-bg.open, .rtrk-bg.open, .rfb-backdrop.open, #social-profile-modal[style*="display: flex"], #social-profile-modal[style*="display:flex"], [role="dialog"][style*="display: flex"], [role="dialog"][style*="display:flex"]');
+        if (btn) {
+          btn.style.display = modalsOpen ? 'none' : 'flex';
+        }
+      } catch(_){}
+    }, 200);
   }
 
   window.RAMBU_TRACKER = {
