@@ -606,6 +606,45 @@
         "created_at": { "type": "string", "format": "date-time" }
       },
       "required": ["app_id", "session_hash", "country", "city", "device_type", "os", "browser", "page_path", "created_at"]
+    },
+    "SuperAdminSecurityEvent": {
+      "title": "Super Admin Security Detector Event",
+      "description": "Auto-detected brute-force, spam burst, or suspicious payload event restricted solely to Super Admin.",
+      "type": "object",
+      "properties": {
+        "ip_hash": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "enum": ["blocked", "lockout", "flagged"] },
+        "summary": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ip_hash", "reason", "path", "action", "summary", "created_at"]
+    },
+    "SuperAdminCheckLog": {
+      "title": "Super Admin Checker Log",
+      "description": "Masked log of IMEI, PSN, product serial, banknote optical indicator, PIN change, and owner WiFi reveals (Super Admin only).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["imei", "psn", "product", "banknote", "pin_change", "wifi_reveal"] },
+        "masked_input": { "type": "string", "maxLength": 64 },
+        "verdict": { "type": "string", "maxLength": 48 },
+        "note": { "type": "string", "maxLength": 240 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "masked_input", "verdict", "note", "created_at"]
+    },
+    "AuthenticSerial": {
+      "title": "Authentic Product Serial Registry Entry",
+      "description": "Super-Admin-managed list of authentic product serial numbers for fake product screening.",
+      "type": "object",
+      "properties": {
+        "serial": { "type": "string", "minLength": 5, "maxLength": 40, "pattern": "^[A-Z0-9-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "added_by": { "type": "string", "maxLength": 254 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serial", "label", "added_by", "created_at"]
     }
   },
   "firestore": {
@@ -716,6 +755,18 @@
     "/analyticsEvents/{eventId}": {
       "schema": { "$ref": "#/entities/AnalyticsEvent" },
       "description": "Privacy-safe visitor analytics events readable solely by Super Admin / authorized analysts."
+    },
+    "/superAdminSecurityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SuperAdminSecurityEvent" },
+      "description": "Immutable automatic security detector incidents restricted solely to Super Admin."
+    },
+    "/superAdminCheckLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SuperAdminCheckLog" },
+      "description": "Immutable masked logs for IMEI/PSN/product/banknote/PIN/WiFi checks restricted solely to Super Admin."
+    },
+    "/authenticSerials/{serial}": {
+      "schema": { "$ref": "#/entities/AuthenticSerial" },
+      "description": "Super-Admin-only registry of authentic product serial codes."
     }
   }
 }

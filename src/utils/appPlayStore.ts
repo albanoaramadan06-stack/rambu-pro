@@ -296,16 +296,24 @@ export function buildPrivacyPolicyHtml(appName: string, packageName: string, con
       <li>If you connect an external GPS tracking device by Device ID / API URL, credentials entered in the app stay inside your browser storage.</li>
     </ul>
 
-    <h2>3. Data Sharing &amp; Third-Party Services</h2>
-    <p>When using the interactive map, map tiles may be loaded from public mapping providers (OpenStreetMap and Esri World Imagery). We never sell your personal data or location history.</p>
+    <h2>3. Optional Verification, Payments &amp; Data Safety (Google Play)</h2>
+    <ul>
+      <li><strong>SIM Phone OTP (Optional):</strong> Only requested when a user initiates phone verification. Sent through a verified SMS provider; OTP codes are never logged.</li>
+      <li><strong>Card Payments (Optional):</strong> Processed strictly via Stripe or Flutterwave hosted checkout pages. This app never collects, sees, or stores card numbers or CVVs.</li>
+      <li><strong>ID / Passport OCR &amp; Face Check (Optional):</strong> Processed locally in device memory only after tapping Start. Images and camera frames are immediately cleared and never uploaded or stored.</li>
+      <li><strong>Aggregate Analytics:</strong> Privacy-safe session counts (country, city, coarse device type, OS, browser) without raw IP storage or advertising trackers.</li>
+    </ul>
 
-    <h2>4. Data Retention &amp; Deletion</h2>
+    <h2>4. Data Sharing &amp; Third-Party Services</h2>
+    <p>When using the interactive map, map tiles may be loaded from public mapping providers (OpenStreetMap and Esri World Imagery). All data is encrypted in transit via HTTPS. We never sell your personal data, card details, ID documents, or location history.</p>
+
+    <h2>5. Data Retention &amp; Deletion</h2>
     <p>You can clear location history, delete geofences, and remove saved device connections at any time directly inside the app, or by clearing your browser/app storage. You may also request account deletion by contacting the app publisher.</p>
 
-    <h2>5. Children&apos;s Privacy</h2>
+    <h2>6. Children&apos;s Privacy</h2>
     <p>${safeName} is not directed toward children under 13 and does not knowingly collect personal information from children.</p>
 
-    <h2>6. Changes to This Policy</h2>
+    <h2>7. Changes to This Policy</h2>
     <p>We may update this policy as new features are introduced. Updates will be posted directly on this page with an updated date.</p>
 
     <a class="back" href="${safeBack}">← Back to ${safeName}</a>

@@ -579,6 +579,52 @@ service cloud.firestore {
         data.created_at is timestamp;
     }
 
+    function isValidSuperAdminSecurityEvent(data) {
+      return data.ip_hash is string &&
+        data.ip_hash.size() >= 4 &&
+        data.ip_hash.size() <= 64 &&
+        data.reason is string &&
+        data.reason.size() >= 1 &&
+        data.reason.size() <= 64 &&
+        data.path is string &&
+        data.path.size() <= 120 &&
+        data.action is string &&
+        data.action in ['blocked', 'lockout', 'flagged'] &&
+        data.summary is string &&
+        data.summary.size() <= 300 &&
+        !data.summary.matches('.*data:image/.*') &&
+        !data.summary.matches('.*;base64,.*') &&
+        data.created_at is timestamp;
+    }
+
+    function isValidSuperAdminCheckLog(data) {
+      return data.kind is string &&
+        data.kind in ['imei', 'psn', 'product', 'banknote', 'pin_change', 'wifi_reveal'] &&
+        data.masked_input is string &&
+        data.masked_input.size() <= 64 &&
+        data.verdict is string &&
+        data.verdict.size() <= 48 &&
+        data.note is string &&
+        data.note.size() <= 240 &&
+        !data.note.matches('.*data:image/.*') &&
+        !data.note.matches('.*;base64,.*') &&
+        data.created_at is timestamp;
+    }
+
+    function isValidAuthenticSerial(data, serial) {
+      return data.serial is string &&
+        data.serial == serial &&
+        data.serial.size() >= 5 &&
+        data.serial.size() <= 40 &&
+        data.serial.matches('^[A-Z0-9-]+$') &&
+        data.label is string &&
+        data.label.size() >= 1 &&
+        data.label.size() <= 80 &&
+        data.added_by is string &&
+        data.added_by.size() <= 254 &&
+        data.created_at is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // /profiles/{userId} — Private PII Isolated Per Owner
     // -------------------------------------------------------------------------
@@ -1341,6 +1387,66 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /superAdminSecurityEvents/{eventId} — Super Admin Only Security Incidents
+    // -------------------------------------------------------------------------
+    match /superAdminSecurityEvents/{eventId} {
+      allow get: if isSuperAdmin() && isValidId(eventId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin() &&
+        isValidId(eventId) &&
+        isValidSuperAdminSecurityEvent(incoming()) &&
+        incoming().keys().hasAll(['ip_hash', 'reason', 'path', 'action', 'summary', 'created_at']) &&
+        incoming().keys().hasOnly(['ip_hash', 'reason', 'path', 'action', 'summary', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /superAdminCheckLogs/{logId} — Super Admin Only Tool Verification Audit Log
+    // -------------------------------------------------------------------------
+    match /superAdminCheckLogs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin() &&
+        isValidId(logId) &&
+        isValidSuperAdminCheckLog(incoming()) &&
+        incoming().keys().hasAll(['kind', 'masked_input', 'verdict', 'note', 'created_at']) &&
+        incoming().keys().hasOnly(['kind', 'masked_input', 'verdict', 'note', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /authenticSerials/{serial} — Super Admin Only Authentic Product Serials
+    // -------------------------------------------------------------------------
+    match /authenticSerials/{serial} {
+      allow get: if isSuperAdmin() && isValidId(serial);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin() &&
+        isValidId(serial) &&
+        isValidAuthenticSerial(incoming(), serial) &&
+        incoming().keys().hasAll(['serial', 'label', 'added_by', 'created_at']) &&
+        incoming().keys().hasOnly(['serial', 'label', 'added_by', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if isSuperAdmin() &&
+        isValidId(serial) &&
+        isValidAuthenticSerial(incoming(), serial) &&
+        incoming().serial == existing().serial &&
+        incoming().created_at == existing().created_at &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label']);
+
+      allow delete: if isSuperAdmin() && isValidId(serial);
     }
   }
 }

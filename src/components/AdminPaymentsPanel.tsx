@@ -48,7 +48,7 @@ import {
   listPaymentAccounts,
 } from '../lib/billing';
 
-import { AdminSecurityPanel } from './AdminSecurityPanel';
+import { SuperAdminVaultPanel } from './SuperAdminVaultPanel';
 
 interface AdminPaymentsPanelProps {
   profile: UserProfile;
@@ -1054,7 +1054,7 @@ x-webhook-secret: YOUR_SECRET_TOKEN`}</pre>
         </div>
       ) : tab === 'intl_security' ? (
         <div className="pt-2">
-          <AdminSecurityPanel profile={profile} onToast={onToast} />
+          <SuperAdminVaultPanel profile={profile} onToast={onToast} />
         </div>
       ) : codes.length === 0 ? (
         <p className="text-xs text-[#78748C]">No Pro codes generated yet.</p>
