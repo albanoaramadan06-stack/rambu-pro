@@ -1021,12 +1021,26 @@ function buildWalletHtml(title: string, safePrompt: string): string {
 function buildSocialHtml(title: string, safePrompt: string): string {
   const body = `
   <section id="view-feed" class="view active">
+    <div class="card" style="padding:12px;">
+      <div class="row" style="margin-bottom:8px;">
+        <strong style="font-size:13px;display:inline-flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;"></span>Online Now</strong>
+        <span id="online-count" class="small">0 online</span>
+      </div>
+      <div id="online-now-strip" style="display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;"><span class="small muted">No one online right now.</span></div>
+    </div>
+    <div class="card" style="padding:12px;">
+      <div class="row" style="margin-bottom:8px;">
+        <strong style="font-size:13px;display:inline-flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:50%;background:#e11d48;display:inline-block;"></span>Live Now</strong>
+        <button type="button" class="btn btn-sm btn-primary" onclick="switchTab('live')">Go Live</button>
+      </div>
+      <div id="feed-live-strip"><p class="small muted">No live streams right now.</p></div>
+    </div>
     <div id="feed-list"></div>
   </section>
   <section id="view-create" class="view">
     <form id="post-form" class="card">
       <h2 style="margin-bottom:10px;">Create Post</h2>
-      <div class="field"><label for="post-tag">Topic</label><select id="post-tag"><option>General</option><option>Design</option><option>Build</option><option>Launch</option></select></div>
+      <div class="field"><label for="post-tag">Topic</label><select id="post-tag"><option>General</option><option>Live</option><option>Music</option><option>Sports</option><option>Launch</option></select></div>
       <div class="field"><label for="post-text">What are you sharing?</label><textarea id="post-text" required maxlength="4000" placeholder="Share an update..."></textarea></div>
       <div class="field"><label for="post-file">Attach photo (optional)</label><input id="post-file" type="file" accept="image/*" /></div>
       <button id="post-submit-btn" class="btn btn-primary" style="width:100%;" type="submit">Post</button>
@@ -1034,73 +1048,219 @@ function buildSocialHtml(title: string, safePrompt: string): string {
   </section>
   <section id="view-explore" class="view">
     <div class="card">
-      <input id="explore-search" placeholder="Search live posts..." style="margin-bottom:10px;" />
+      <h3 style="margin-bottom:8px;">Search People</h3>
+      <input id="explore-search" placeholder="Search by name or @username..." style="margin-bottom:10px;" />
+      <div id="people-search-list"><p class="muted small">Type a name or @username to find real members.</p></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:8px;">Posts</h3>
       <div id="explore-list"></div>
     </div>
   </section>
   <section id="view-live" class="view">
+    <div id="live-safety-banner" style="padding:10px 12px;margin-bottom:12px;border-radius:10px;border:1px solid rgba(52,211,153,0.35);background:rgba(16,185,129,0.1);color:#a7f3d0;font-size:12px;line-height:1.4;">
+      RAMBU will never ask for OTP, PIN, or password to watch live.
+    </div>
+    <div id="cohost-invite-banner" class="card" style="display:none;border-color:rgba(250,204,21,0.55);background:#1b1810;">
+      <div class="row" style="flex-wrap:wrap;gap:8px;">
+        <div style="min-width:0;">
+          <strong id="cohost-invite-text" style="color:#facc15;">You are invited to co-host!</strong>
+          <div class="small">Accept to share your camera side by side.</div>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="socialAcceptCohost()">Accept</button>
+          <button type="button" class="btn btn-sm" onclick="socialDeclineCohost()">Decline</button>
+        </div>
+      </div>
+    </div>
     <div id="live-room-card" class="card" style="display:none;padding:12px;">
       <div class="row" style="margin-bottom:8px;">
         <div style="min-width:0;">
           <strong id="live-room-title">Live Room</strong>
           <div id="live-room-meta" class="small">Connecting...</div>
         </div>
-        <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:800;">LIVE</span>
+        <div class="row" style="gap:6px;">
+          <span id="live-viewer-badge" class="small" style="padding:3px 8px;border-radius:8px;background:#181822;border:1px solid #262634;">0 watching</span>
+          <span id="live-heart-badge" class="small" style="padding:3px 8px;border-radius:8px;background:#181822;border:1px solid #262634;color:#fda4af;">&#9829; 0</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:8px;background:#e11d48;color:#fff;font-size:11px;font-weight:800;">LIVE</span>
+        </div>
       </div>
-      <div id="live-player-box" style="position:relative;width:100%;aspect-ratio:16/9;background:#09090d;border-radius:11px;overflow:hidden;border:1px solid #262634;">
-        <video id="rambu-social-live-video" playsinline autoplay controls style="width:100%;height:100%;object-fit:cover;display:block;background:#09090d;"></video>
-        <div id="live-player-status" style="position:absolute;top:10px;right:10px;padding:4px 10px;border-radius:999px;background:rgba(9,9,13,0.82);border:1px solid rgba(255,255,255,0.16);color:#f4f3f8;font-size:11px;font-weight:600;pointer-events:none;">Ready</div>
-        <button id="live-unmute-btn" type="button" style="display:none;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.28);background:rgba(9,9,13,0.9);color:#facc15;font-size:12px;font-weight:700;cursor:pointer;">Tap to Unmute / Play</button>
+      <div id="live-video-grid" style="display:grid;grid-template-columns:1fr;gap:8px;">
+        <div id="live-player-box" style="position:relative;width:100%;aspect-ratio:16/9;background:#09090d;border-radius:11px;overflow:hidden;border:1px solid #262634;">
+          <video id="rambu-social-live-video" playsinline autoplay controls style="width:100%;height:100%;object-fit:cover;display:block;background:#09090d;"></video>
+          <div id="live-player-status" style="position:absolute;top:10px;right:10px;padding:4px 10px;border-radius:8px;background:rgba(9,9,13,0.84);border:1px solid rgba(255,255,255,0.16);color:#f4f3f8;font-size:11px;font-weight:600;pointer-events:none;">Ready</div>
+          <button id="live-unmute-btn" type="button" style="display:none;position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.28);background:rgba(9,9,13,0.92);color:#facc15;font-size:12px;font-weight:700;cursor:pointer;">Tap to Unmute / Play</button>
+        </div>
+        <div id="live-cohost-box" style="display:none;position:relative;width:100%;aspect-ratio:16/9;background:#09090d;border-radius:11px;overflow:hidden;border:1px solid #7c3aed;">
+          <video id="rambu-social-cohost-video" playsinline autoplay style="width:100%;height:100%;object-fit:cover;display:block;background:#09090d;"></video>
+          <div id="live-cohost-label" style="position:absolute;bottom:8px;left:8px;padding:3px 8px;border-radius:6px;background:rgba(9,9,13,0.82);color:#facc15;font-size:11px;font-weight:600;">Co-host</div>
+        </div>
       </div>
-      <div id="live-host-controls" class="row" style="margin-top:10px;flex-wrap:wrap;justify-content:flex-start;display:none;">
+      <div id="live-host-controls" class="row" style="margin-top:10px;flex-wrap:wrap;justify-content:flex-start;gap:6px;display:none;">
         <button id="live-mute-btn" class="btn btn-sm" type="button" onclick="socialToggleMute()">Mute</button>
         <button id="live-cam-btn" class="btn btn-sm" type="button" onclick="socialToggleCam()">Camera Off</button>
+        <button id="live-invite-cohost-btn" class="btn btn-sm" type="button" onclick="socialOpenCohostPicker()">Invite Co-Host</button>
         <button id="live-end-btn" class="btn btn-sm" type="button" style="background:#e11d48;border-color:#e11d48;color:#fff;margin-left:auto;" onclick="socialEndLive()">End Live</button>
       </div>
-      <div id="live-viewer-controls" class="row" style="margin-top:10px;flex-wrap:wrap;justify-content:flex-start;display:none;">
+      <div id="live-viewer-controls" class="row" style="margin-top:10px;flex-wrap:wrap;justify-content:flex-start;gap:6px;display:none;">
+        <button id="live-heart-btn" class="btn btn-sm" type="button" style="color:#fda4af;border-color:rgba(244,63,94,0.45);" onclick="socialSendHeart()">&#9829; Heart</button>
         <button id="live-reconnect-btn" class="btn btn-sm" type="button" onclick="socialReconnectLive()">Reconnect</button>
         <button id="live-leave-btn" class="btn btn-sm" type="button" style="margin-left:auto;" onclick="socialLeaveLive()">Leave Live</button>
+      </div>
+      <div id="cohost-picker" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:#09090d;border:1px solid #262634;">
+        <div class="row" style="margin-bottom:6px;"><strong class="small">Invite a follower to co-host</strong><button type="button" class="btn btn-sm" onclick="document.getElementById('cohost-picker').style.display='none'">Close</button></div>
+        <div id="cohost-picker-list" class="small muted">No followers yet.</div>
+      </div>
+      <div style="margin-top:12px;border-top:1px solid #262634;padding-top:10px;">
+        <div class="small" style="margin-bottom:6px;font-weight:600;">Live Comments</div>
+        <div id="live-comments-list" style="max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">
+          <p class="small muted">No comments yet.</p>
+        </div>
+        <form id="live-comment-form" class="row" style="gap:6px;">
+          <input id="live-comment-input" maxlength="400" placeholder="Write a comment (sign in to post)..." />
+          <button class="btn btn-sm btn-primary" type="submit">Send</button>
+        </form>
+      </div>
+      <div style="margin-top:12px;border-top:1px solid #262634;padding-top:10px;">
+        <div class="small" style="margin-bottom:6px;font-weight:600;">Share Live</div>
+        <div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;">
+          <a id="share-live-wa" class="btn btn-sm" style="text-decoration:none;" target="_blank" rel="noopener noreferrer" href="#">WhatsApp</a>
+          <a id="share-live-fb" class="btn btn-sm" style="text-decoration:none;" target="_blank" rel="noopener noreferrer" href="#">Facebook</a>
+          <button type="button" class="btn btn-sm" onclick="socialSharePlatform('tiktok','live')">TikTok</button>
+          <button type="button" class="btn btn-sm" onclick="socialSharePlatform('youtube','live')">YouTube</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="socialSharePlatform('copy','live')">Copy Link</button>
+        </div>
       </div>
     </div>
     <form id="go-live-form" class="card">
       <h2 style="margin-bottom:8px;">Go Live</h2>
-      <p class="small" style="margin-bottom:10px;">Broadcast straight from your camera to viewers on any phone.</p>
+      <p class="small" style="margin-bottom:10px;">Broadcast your camera live on WebRTC. Guests can watch without signing in.</p>
       <div class="field"><label for="live-title">Stream title</label><input id="live-title" maxlength="120" placeholder="What are you streaming?" required /></div>
       <div class="field"><label for="live-category">Category</label><select id="live-category"><option>General</option><option>Music</option><option>Sports</option><option>Gaming</option><option>Q&amp;A</option></select></div>
       <button id="go-live-btn" class="btn btn-primary" style="width:100%;" type="submit">Go Live Now</button>
     </form>
     <div class="card">
-      <h3 style="margin-bottom:8px;">Active Live Streams</h3>
+      <h3 style="margin-bottom:8px;">Live Now</h3>
       <div id="active-lives-list"><p class="muted">No live streams right now.</p></div>
     </div>
   </section>
   <section id="view-profile" class="view">
     <div class="card card-accent">
-      <div class="row" style="justify-content:flex-start;">
-        <div class="avatar" id="profile-avatar">G</div>
-        <div><h3 id="profile-name">Guest</h3><p id="profile-sub" class="small">Using app as guest · Sign in is optional</p></div>
+      <div class="row" style="justify-content:flex-start;gap:10px;">
+        <div class="avatar" id="profile-avatar" style="overflow:hidden;position:relative;">G</div>
+        <div style="min-width:0;flex:1;">
+          <h3 id="profile-name">Guest</h3>
+          <p id="profile-username" class="small" style="color:#facc15;display:none;">@username</p>
+          <p id="profile-sub" class="small">Guest mode · Watch live without sign-in</p>
+        </div>
       </div>
-      <p class="muted" style="margin-top:10px;">${safePrompt}</p>
-      <div class="row" style="margin-top:12px;">
-        <button id="profile-auth-btn" class="btn btn-primary" type="button" onclick="openCloudAuth()">Sign In (optional)</button>
+      <div id="profile-stats" class="row" style="justify-content:flex-start;gap:16px;margin-top:10px;display:none;">
+        <span class="small"><strong id="my-followers-cnt">0</strong> Followers</span>
+        <span class="small"><strong id="my-following-cnt">0</strong> Following</span>
+      </div>
+      <p class="muted small" style="margin-top:8px;">${safePrompt}</p>
+      <div class="row" style="margin-top:12px;gap:8px;">
+        <button id="profile-auth-btn" class="btn btn-primary" type="button" onclick="openCloudAuth()">Sign In / Sign Up</button>
         <button id="profile-out-btn" class="btn" type="button" style="display:none;" onclick="doSignOut()">Sign Out</button>
+      </div>
+    </div>
+    <form id="profile-edit-form" class="card" style="display:none;">
+      <h3 style="margin-bottom:8px;">Edit Profile</h3>
+      <div class="field"><label for="prof-name">Display name</label><input id="prof-name" maxlength="80" required /></div>
+      <div class="field"><label for="prof-username">Unique username</label><input id="prof-username" maxlength="30" placeholder="yourname" required /></div>
+      <div class="field"><label for="prof-photo">Profile photo URL (https://)</label><input id="prof-photo" maxlength="1000" placeholder="https://..." /></div>
+      <div class="field"><label for="prof-bio">Bio</label><textarea id="prof-bio" maxlength="240" placeholder="Tell people about you..."></textarea></div>
+      <button id="prof-save-btn" class="btn btn-primary" style="width:100%;" type="submit">Save Profile</button>
+    </form>
+    <div id="notifications-card" class="card" style="display:none;">
+      <div class="row" style="margin-bottom:8px;">
+        <h3>Notifications</h3>
+        <span id="notif-unread-badge" class="small" style="color:#facc15;font-weight:700;">0 new</span>
+      </div>
+      <div id="notifications-list"><p class="small muted">No notifications yet.</p></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-bottom:8px;">Share This App</h3>
+      <div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;">
+        <a id="share-app-wa" class="btn btn-sm" style="text-decoration:none;" target="_blank" rel="noopener noreferrer" href="#">WhatsApp</a>
+        <a id="share-app-fb" class="btn btn-sm" style="text-decoration:none;" target="_blank" rel="noopener noreferrer" href="#">Facebook</a>
+        <button type="button" class="btn btn-sm" onclick="socialSharePlatform('tiktok','app')">TikTok</button>
+        <button type="button" class="btn btn-sm" onclick="socialSharePlatform('youtube','app')">YouTube</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="socialSharePlatform('copy','app')">Copy Link</button>
       </div>
     </div>
     <div class="card"><h3 style="margin-bottom:8px;">My Posts</h3><div id="my-posts-list"></div></div>
   </section>
+  <div id="social-profile-modal" style="display:none;position:fixed;inset:0;z-index:9990;background:rgba(5,5,9,0.82);align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:380px;margin:0;">
+      <div class="row" style="margin-bottom:10px;">
+        <div class="row" style="justify-content:flex-start;gap:10px;">
+          <div id="modal-prof-avatar" class="avatar" style="overflow:hidden;">U</div>
+          <div>
+            <strong id="modal-prof-name">User</strong>
+            <div id="modal-prof-handle" class="small" style="color:#facc15;">@user</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="document.getElementById('social-profile-modal').style.display='none'">Close</button>
+      </div>
+      <p id="modal-prof-status" class="small" style="margin-bottom:6px;"></p>
+      <p id="modal-prof-bio" class="muted small" style="margin-bottom:10px;"></p>
+      <div class="row" style="justify-content:flex-start;gap:14px;margin-bottom:12px;">
+        <span class="small"><strong id="modal-prof-followers">0</strong> Followers</span>
+      </div>
+      <button id="modal-follow-btn" type="button" class="btn btn-primary" style="width:100%;">Follow</button>
+    </div>
+  </div>
   <nav class="tabs-bar">
     <button class="tab-btn active" data-tab="feed" onclick="switchTab('feed')">Feed</button>
-    <button class="tab-btn" data-tab="explore" onclick="switchTab('explore')">Explore</button>
+    <button class="tab-btn" data-tab="explore" onclick="switchTab('explore')">Search</button>
     <button class="tab-btn" data-tab="live" onclick="switchTab('live')">Live</button>
     <button class="tab-btn" data-tab="create" onclick="switchTab('create')">Create</button>
-    <button class="tab-btn" data-tab="profile" onclick="switchTab('profile')">Profile</button>
+    <button class="tab-btn" data-tab="profile" onclick="switchTab('profile')">Profile<span id="tab-notif-dot" style="display:none;width:6px;height:6px;border-radius:50%;background:#facc15;margin-left:4px;vertical-align:super;"></span></button>
   </nav>`;
   const script = `
   var cloudUser = null;
+  var myProfile = null;
   var posts = [];
   var feedErr = null;
+  var onlineUsers = [];
+  var searchResults = [];
+  var followingIds = new Set();
+  var myFollowers = [];
+  var notifications = [];
+  var activeLives = [];
+  var liveListUnsub = null;
+  var onlineUnsub = null;
+  var followingUnsub = null;
+  var myFollowersUnsub = null;
+  var notifUnsub = null;
+  var liveDocUnsub = null;
+  var liveCommentsUnsub = null;
+  var cohostUnsub = null;
+  var modalFollowerUnsub = null;
+  var activeLiveRole = '';
+  var activeLiveId = '';
+  var activeLiveTitle = '';
+  var activeLiveData = null;
+  var pendingCohostInvite = null;
+  var searchTimer = null;
+  var origSwitchTab = window.switchTab;
+
   function esc(v){
     return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function safeImg(u){
+    var s = String(u || '');
+    return s.indexOf('https://') === 0 ? s : '';
+  }
+  function avatarHtml(name, photoUrl, size, online){
+    var sz = size || 38;
+    var url = safeImg(photoUrl);
+    var dot = online ? '<span style="position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:#22c55e;border:2px solid #111118;"></span>' : '';
+    var inner = url
+      ? '<img src="'+esc(url)+'" alt="'+esc(name||'User')+'" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:50%;" />'
+      : esc(String(name||'U').slice(0,2).toUpperCase());
+    return '<div style="position:relative;width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:#221836;border:1px solid #352754;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:'+Math.max(11,Math.floor(sz*0.34))+'px;color:#facc15;flex-shrink:0;">'+inner+dot+'</div>';
   }
   function fmtAgo(ts){
     var ms = ts && typeof ts.toMillis === 'function' ? ts.toMillis() : (ts && ts.seconds ? ts.seconds * 1000 : Date.now());
@@ -1110,6 +1270,45 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     if(s < 86400) return Math.floor(s/3600) + 'h ago';
     return Math.floor(s/86400) + 'd ago';
   }
+  function getShareUrl(scope){
+    try {
+      var u = new URL(window.location.href);
+      if(scope === 'live' && activeLiveId) u.searchParams.set('live', activeLiveId);
+      return u.toString();
+    } catch(_){ return window.location.href; }
+  }
+  function syncShareLinks(){
+    var appUrl = getShareUrl('app');
+    var liveUrl = getShareUrl('live');
+    var appText = 'Check out ${escapeHtml(title)} on RAMBU PRO: ';
+    var liveText = (activeLiveTitle ? 'Watch "' + activeLiveTitle + '" live now: ' : 'Watch live now: ');
+    var aWa = document.getElementById('share-app-wa');
+    var aFb = document.getElementById('share-app-fb');
+    var lWa = document.getElementById('share-live-wa');
+    var lFb = document.getElementById('share-live-fb');
+    if(aWa) aWa.href = 'https://wa.me/?text=' + encodeURIComponent(appText + appUrl);
+    if(aFb) aFb.href = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(appUrl);
+    if(lWa) lWa.href = 'https://wa.me/?text=' + encodeURIComponent(liveText + liveUrl);
+    if(lFb) lFb.href = 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(liveUrl);
+  }
+  window.socialSharePlatform = async function(platform, scope){
+    var url = getShareUrl(scope);
+    var text = scope === 'live' ? (activeLiveTitle ? 'Watch "' + activeLiveTitle + '" live' : 'Watch live') : '${escapeHtml(title)}';
+    if(!window.RAMBU_SHARE){
+      try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch(_){ toast('Copy failed'); }
+      return;
+    }
+    if(platform === 'tiktok'){
+      var m1 = await window.RAMBU_SHARE.shareTikTok({ url: url, text: text });
+      toast(m1 || 'Link copied for TikTok');
+    } else if(platform === 'youtube'){
+      var m2 = await window.RAMBU_SHARE.shareYouTube({ url: url, text: text });
+      toast(m2 || 'Link copied for YouTube');
+    } else {
+      var ok = await window.RAMBU_SHARE.copyLink(url);
+      toast(ok ? 'Link copied' : 'Could not copy link');
+    }
+  };
   window.openCloudAuth = function(){
     if(window.RAMBU_FIREBASE) window.RAMBU_FIREBASE.openModal('auth');
   };
@@ -1133,25 +1332,173 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var delBtn = canDel
       ? '<button type="button" class="btn" style="padding:6px 10px;font-size:11px;color:#fda4af;border-color:rgba(244,63,94,0.4);" onclick="deleteCloudPost(\\''+esc(p.id)+'\\')">Delete</button>'
       : '';
-    return '<div class="card" style="margin-bottom:12px;"><div class="row" style="margin-bottom:8px;"><div class="row" style="justify-content:flex-start;"><div class="avatar">'+author.slice(0,2).toUpperCase()+'</div><div><strong>'+author+'</strong><div class="small">'+topic+' · '+fmtAgo(p.created_at)+'</div></div></div>'+delBtn+'</div>'+img+'<p style="font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">'+body+'</p></div>';
+    return '<div class="card" style="margin-bottom:12px;"><div class="row" style="margin-bottom:8px;"><div class="row" style="justify-content:flex-start;gap:8px;">'+avatarHtml(p.author_name||'Guest','',36,false)+'<div><strong>'+author+'</strong><div class="small">'+topic+' · '+fmtAgo(p.created_at)+'</div></div></div>'+delBtn+'</div>'+img+'<p style="font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word;">'+body+'</p></div>';
+  }
+  function renderOnlineStrip(){
+    var el = document.getElementById('online-now-strip');
+    var cnt = document.getElementById('online-count');
+    if(cnt) cnt.textContent = onlineUsers.length + ' online';
+    if(!el) return;
+    if(!onlineUsers.length){
+      el.innerHTML = '<span class="small muted">No one online right now.</span>';
+      return;
+    }
+    el.innerHTML = onlineUsers.map(function(u){
+      var label = esc((u.name || u.username || 'User').split(' ')[0]);
+      var uid = esc(u.uid || u.id || '');
+      return '<button type="button" onclick="socialOpenUserProfile(\\''+uid+'\\')" style="background:none;border:0;color:#f4f3f8;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:58px;padding:2px;">'+avatarHtml(u.name||u.username, u.photo_url, 42, true)+'<span class="small" style="max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+label+'</span></button>';
+    }).join('');
+  }
+  function renderPeopleSearch(){
+    var el = document.getElementById('people-search-list');
+    if(!el) return;
+    if(!searchResults.length){
+      el.innerHTML = '<p class="small muted">No real members found matching your search.</p>';
+      return;
+    }
+    el.innerHTML = searchResults.map(function(u){
+      var uid = String(u.uid || u.id || '');
+      var isMe = cloudUser && uid === cloudUser.uid;
+      var isFol = followingIds.has(uid);
+      var btn = isMe ? '<span class="small muted">You</span>' : '<button type="button" class="btn btn-sm '+(isFol?'':'btn-primary')+'" onclick="socialToggleFollow(\\''+esc(uid)+'\\')">'+(isFol?'Following':'Follow')+'</button>';
+      return '<div class="list-item"><button type="button" onclick="socialOpenUserProfile(\\''+esc(uid)+'\\')" style="background:none;border:0;color:inherit;text-align:left;display:flex;align-items:center;gap:10px;cursor:pointer;min-width:0;flex:1;">'+avatarHtml(u.name||u.username,u.photo_url,38,!!u.isOnlineNow)+'<div style="min-width:0;"><strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(u.name||'Member')+'</strong><div class="small" style="color:#a6a3b8;">@'+esc(u.username||'member')+(u.isOnlineNow?' · Online':'')+'</div></div></button>'+btn+'</div>';
+    }).join('');
+  }
+  window.socialToggleFollow = async function(targetUid){
+    if(!cloudUser){ toast('Sign in to follow people'); openCloudAuth(); return; }
+    if(!window.RAMBU_SOCIAL) return;
+    var target = searchResults.find(function(x){ return (x.uid||x.id)===targetUid; }) || onlineUsers.find(function(x){ return (x.uid||x.id)===targetUid; }) || { uid: targetUid, name: 'Member', username: '' };
+    try {
+      if(followingIds.has(targetUid)){
+        await window.RAMBU_SOCIAL.unfollowUser(targetUid);
+        toast('Unfollowed');
+      } else {
+        await window.RAMBU_SOCIAL.followUser(target);
+        toast('Following @' + (target.username || target.name));
+      }
+    } catch(err){ toast(err && err.message ? err.message : 'Action failed'); }
+  };
+  window.socialOpenUserProfile = function(uid){
+    var u = searchResults.find(function(x){ return (x.uid||x.id)===uid; }) || onlineUsers.find(function(x){ return (x.uid||x.id)===uid; });
+    if(!u && myProfile && myProfile.uid === uid) u = myProfile;
+    if(!u) return;
+    var modal = document.getElementById('social-profile-modal');
+    if(!modal) return;
+    var isOnline = !!(u.isOnlineNow || (window.RAMBU_SOCIAL && window.RAMBU_SOCIAL.isRecentlyOnline(u)));
+    document.getElementById('modal-prof-avatar').innerHTML = safeImg(u.photo_url) ? '<img src="'+esc(safeImg(u.photo_url))+'" style="width:100%;height:100%;object-fit:cover;display:block;" />' : esc(String(u.name||'U').slice(0,2).toUpperCase());
+    document.getElementById('modal-prof-name').textContent = u.name || 'Member';
+    document.getElementById('modal-prof-handle').textContent = '@' + (u.username || 'member');
+    document.getElementById('modal-prof-status').textContent = isOnline ? '● Online now' : 'Offline';
+    document.getElementById('modal-prof-status').style.color = isOnline ? '#22c55e' : '#a6a3b8';
+    document.getElementById('modal-prof-bio').textContent = u.bio || 'No bio yet.';
+    document.getElementById('modal-prof-followers').textContent = '0';
+    if(modalFollowerUnsub){ try{ modalFollowerUnsub(); }catch(_){} modalFollowerUnsub = null; }
+    if(window.RAMBU_SOCIAL && typeof window.RAMBU_SOCIAL.subscribeFollowers === 'function'){
+      modalFollowerUnsub = window.RAMBU_SOCIAL.subscribeFollowers(uid, function(list){
+        var fe = document.getElementById('modal-prof-followers');
+        if(fe) fe.textContent = String(list.length);
+      });
+    }
+    var fb = document.getElementById('modal-follow-btn');
+    if(cloudUser && uid === cloudUser.uid){
+      fb.style.display = 'none';
+    } else {
+      fb.style.display = 'inline-flex';
+      var updateBtn = function(){ fb.textContent = followingIds.has(uid) ? 'Unfollow' : 'Follow'; };
+      updateBtn();
+      fb.onclick = async function(){ await window.socialToggleFollow(uid); updateBtn(); };
+    }
+    modal.style.display = 'flex';
+  };
+  function renderNotifications(){
+    var card = document.getElementById('notifications-card');
+    var listEl = document.getElementById('notifications-list');
+    var badge = document.getElementById('notif-unread-badge');
+    var dot = document.getElementById('tab-notif-dot');
+    if(!cloudUser){
+      if(card) card.style.display = 'none';
+      if(dot) dot.style.display = 'none';
+      return;
+    }
+    if(card) card.style.display = 'block';
+    var unread = notifications.filter(function(n){ return !n.read; }).length;
+    if(badge) badge.textContent = unread + ' new';
+    if(dot) dot.style.display = unread > 0 ? 'inline-block' : 'none';
+    if(!listEl) return;
+    if(!notifications.length){
+      listEl.innerHTML = '<p class="small muted">No notifications yet.</p>';
+      return;
+    }
+    listEl.innerHTML = notifications.map(function(n){
+      var msg = '';
+      var action = '';
+      if(n.type === 'live_started'){
+        msg = '<strong>'+esc(n.from_name||'Someone')+'</strong> went live: ' + esc(n.live_title||'Live Stream');
+        action = '<button type="button" class="btn btn-sm btn-primary" onclick="socialOpenNotifLive(\\''+esc(n.id)+'\\',\\''+esc(n.live_id)+'\\')">Watch</button>';
+      } else if(n.type === 'cohost_invite'){
+        msg = '<strong>'+esc(n.from_name||'Host')+'</strong> invited you to co-host!';
+        action = '<button type="button" class="btn btn-sm btn-primary" onclick="socialOpenCohostFromNotif(\\''+esc(n.id)+'\\',\\''+esc(n.live_id)+'\\',\\''+esc(n.from_name||'Host')+'\\')">Open</button>';
+      } else {
+        msg = '<strong>'+esc(n.from_name||'Someone')+'</strong> started following you.';
+      }
+      return '<div class="list-item" style="'+(n.read?'':'border-left:2px solid #facc15;padding-left:8px;')+'"><div style="min-width:0;font-size:12px;">'+msg+'<div class="small">'+fmtAgo(n.created_at)+'</div></div>'+action+'</div>';
+    }).join('');
+  }
+  window.socialOpenNotifLive = function(notifId, liveId){
+    if(window.RAMBU_SOCIAL) window.RAMBU_SOCIAL.markNotificationRead(notifId);
+    if(liveId) window.socialJoinLive(liveId);
+  };
+  window.socialOpenCohostFromNotif = function(notifId, liveId, hostName){
+    if(window.RAMBU_SOCIAL) window.RAMBU_SOCIAL.markNotificationRead(notifId);
+    pendingCohostInvite = { liveId: liveId, hostName: hostName };
+    var b = document.getElementById('cohost-invite-banner');
+    var t = document.getElementById('cohost-invite-text');
+    if(t) t.textContent = hostName + ' invited you to co-host live!';
+    if(b) b.style.display = 'block';
+    switchTab('live');
+  };
+  async function runPeopleSearch(){
+    if(!window.RAMBU_SOCIAL || typeof window.RAMBU_SOCIAL.searchPeople !== 'function') return;
+    var q = (document.getElementById('explore-search').value || '').trim();
+    try {
+      searchResults = await window.RAMBU_SOCIAL.searchPeople(q);
+      renderPeopleSearch();
+    } catch(_){}
   }
   function render(){
     var pAvatar = document.getElementById('profile-avatar');
     var pName = document.getElementById('profile-name');
+    var pUser = document.getElementById('profile-username');
     var pSub = document.getElementById('profile-sub');
+    var pStats = document.getElementById('profile-stats');
+    var pEdit = document.getElementById('profile-edit-form');
     var pOut = document.getElementById('profile-out-btn');
     var pAuth = document.getElementById('profile-auth-btn');
     if(cloudUser){
-      var dn = String(cloudUser.displayName || '').trim() || (String(cloudUser.email || '').split('@')[0] || 'Member');
-      pAvatar.textContent = dn.slice(0,2).toUpperCase();
+      var dn = (myProfile && myProfile.name) || String(cloudUser.displayName || '').trim() || (String(cloudUser.email || '').split('@')[0] || 'Member');
+      var uname = (myProfile && myProfile.username) ? '@' + myProfile.username : '';
+      var purl = safeImg(myProfile ? myProfile.photo_url : cloudUser.photoURL);
+      pAvatar.innerHTML = purl ? '<img src="'+esc(purl)+'" alt="'+esc(dn)+'" style="width:100%;height:100%;object-fit:cover;display:block;" />' : esc(dn.slice(0,2).toUpperCase());
       pName.textContent = dn;
-      pSub.textContent = cloudUser.email || 'Signed in';
+      if(pUser){ pUser.textContent = uname; pUser.style.display = uname ? 'block' : 'none'; }
+      pSub.textContent = (myProfile && myProfile.bio) ? myProfile.bio : 'Signed in · Online';
+      if(pStats) pStats.style.display = 'flex';
+      if(pEdit) pEdit.style.display = 'block';
+      if(document.getElementById('prof-name') && !document.getElementById('prof-name').matches(':focus')) document.getElementById('prof-name').value = dn;
+      if(document.getElementById('prof-username') && !document.getElementById('prof-username').matches(':focus')) document.getElementById('prof-username').value = (myProfile && myProfile.username) || '';
+      if(document.getElementById('prof-photo') && !document.getElementById('prof-photo').matches(':focus')) document.getElementById('prof-photo').value = (myProfile && myProfile.photo_url) || '';
+      if(document.getElementById('prof-bio') && !document.getElementById('prof-bio').matches(':focus')) document.getElementById('prof-bio').value = (myProfile && myProfile.bio) || '';
+      document.getElementById('my-followers-cnt').textContent = String(myFollowers.length);
+      document.getElementById('my-following-cnt').textContent = String(followingIds.size);
       pOut.style.display = 'inline-flex';
       if(pAuth) pAuth.style.display = 'none';
     } else {
       pAvatar.textContent = 'G';
       pName.textContent = 'Guest';
-      pSub.textContent = 'Using app as guest · Sign in is optional';
+      if(pUser) pUser.style.display = 'none';
+      pSub.textContent = 'Guest mode · Watch live without sign-in';
+      if(pStats) pStats.style.display = 'none';
+      if(pEdit) pEdit.style.display = 'none';
       pOut.style.display = 'none';
       if(pAuth) pAuth.style.display = 'inline-flex';
     }
@@ -1159,7 +1506,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     if(feedErr){
       feedEl.innerHTML = '<div class="card"><p class="muted" style="color:#fda4af;">'+esc(feedErr)+'</p></div>';
     } else if(!posts.length){
-      feedEl.innerHTML = '<div class="card"><p class="muted">No posts yet. Open the Create tab to share the first post.</p></div>';
+      feedEl.innerHTML = '<div class="card"><p class="muted">No posts yet. Open Create to share the first post.</p></div>';
     } else {
       feedEl.innerHTML = posts.map(postCardHtml).join('');
     }
@@ -1167,10 +1514,34 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var filtered = posts.filter(function(p){
       return !q || String(p.body||'').toLowerCase().includes(q) || String(p.title||'').toLowerCase().includes(q) || String(p.author_name||'').toLowerCase().includes(q);
     });
-    document.getElementById('explore-list').innerHTML = filtered.length ? filtered.map(postCardHtml).join('') : '<p class="muted">No matching posts yet.</p>';
+    document.getElementById('explore-list').innerHTML = filtered.length ? filtered.map(postCardHtml).join('') : '<p class="muted small">No matching posts yet.</p>';
     var mine = cloudUser ? posts.filter(function(p){ return p.user_id === cloudUser.uid; }) : posts.filter(function(p){ return p.user_id === 'guest'; });
-    document.getElementById('my-posts-list').innerHTML = mine.length ? mine.map(postCardHtml).join('') : '<p class="muted">You have not created any posts yet.</p>';
+    document.getElementById('my-posts-list').innerHTML = mine.length ? mine.map(postCardHtml).join('') : '<p class="muted small">You have not created any posts yet.</p>';
+    renderOnlineStrip();
+    renderLivesList();
+    renderNotifications();
+    syncShareLinks();
   }
+  document.getElementById('profile-edit-form').onsubmit = async function(e){
+    e.preventDefault();
+    if(!window.RAMBU_SOCIAL) return;
+    var btn = document.getElementById('prof-save-btn');
+    btn.disabled = true;
+    try {
+      await window.RAMBU_SOCIAL.saveProfile({
+        name: document.getElementById('prof-name').value.trim(),
+        username: document.getElementById('prof-username').value.trim(),
+        photoUrl: document.getElementById('prof-photo').value.trim(),
+        bio: document.getElementById('prof-bio').value.trim()
+      });
+      toast('Profile saved');
+      runPeopleSearch();
+    } catch(err){
+      toast(err && err.message ? err.message : 'Could not save profile');
+    } finally {
+      btn.disabled = false;
+    }
+  };
   document.getElementById('post-form').onsubmit = async function(e){
     e.preventDefault();
     if(!window.RAMBU_FIREBASE) return;
@@ -1199,12 +1570,6 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       btn.disabled = false;
     }
   };
-  var activeLives = [];
-  var liveListUnsub = null;
-  var activeLiveRole = '';
-  var activeLiveId = '';
-  var activeLiveTitle = '';
-  var origSwitchTab = window.switchTab;
   function setLiveStatus(text){
     var el = document.getElementById('live-player-status');
     if(el) el.textContent = text || '';
@@ -1223,14 +1588,27 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       b.style.display = 'none';
     };
   }
+  function setCohostGridVisible(show, label){
+    var grid = document.getElementById('live-video-grid');
+    var box = document.getElementById('live-cohost-box');
+    var lbl = document.getElementById('live-cohost-label');
+    if(box) box.style.display = show ? 'block' : 'none';
+    if(grid) grid.style.gridTemplateColumns = show ? '1fr 1fr' : '1fr';
+    if(lbl && label) lbl.textContent = label;
+  }
   function resetLiveRoomUi(){
     activeLiveRole = '';
     activeLiveId = '';
     activeLiveTitle = '';
+    activeLiveData = null;
+    if(liveDocUnsub){ try{ liveDocUnsub(); }catch(_){} liveDocUnsub = null; }
+    if(liveCommentsUnsub){ try{ liveCommentsUnsub(); }catch(_){} liveCommentsUnsub = null; }
+    if(cohostUnsub){ try{ cohostUnsub(); }catch(_){} cohostUnsub = null; }
     var card = document.getElementById('live-room-card');
     var hc = document.getElementById('live-host-controls');
     var vc = document.getElementById('live-viewer-controls');
     var v = document.getElementById('rambu-social-live-video');
+    var cv = document.getElementById('rambu-social-cohost-video');
     var mBtn = document.getElementById('live-mute-btn');
     var cBtn = document.getElementById('live-cam-btn');
     if(card) card.style.display = 'none';
@@ -1239,32 +1617,35 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     if(mBtn) mBtn.textContent = 'Mute';
     if(cBtn) cBtn.textContent = 'Camera Off';
     if(v){ v.srcObject = null; v.removeAttribute('src'); }
+    if(cv){ cv.srcObject = null; cv.removeAttribute('src'); }
+    setCohostGridVisible(false);
+    document.getElementById('cohost-picker').style.display = 'none';
+    document.getElementById('live-comments-list').innerHTML = '<p class="small muted">No comments yet.</p>';
     hideUnmuteBtn();
     setLiveStatus('Ready');
   }
+  function liveCardHtml(s){
+    var titleTxt = esc(s.title || 'Live Stream');
+    var host = esc(s.host_name || 'Creator');
+    var handle = s.host_username ? '@' + esc(s.host_username) + ' · ' : '';
+    var cat = esc(s.category || 'General');
+    var viewers = Number(s.viewer_count || 0);
+    var idAttr = esc(s.id || '');
+    var isMine = cloudUser && s.host_uid === cloudUser.uid && activeLiveId === s.id;
+    return '<div class="list-item" style="gap:10px;">'+avatarHtml(s.host_name||'Host', s.host_photo, 38, true)+'<div style="min-width:0;flex:1;"><strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+titleTxt+'</strong><div class="small">'+handle+host+' · '+cat+' · '+viewers+' watching</div></div>'+(isMine ? '<span class="small" style="color:#fda4af;font-weight:700;">LIVE</span>' : '<button type="button" class="btn btn-primary btn-sm" onclick="socialJoinLive(\\''+idAttr+'\\')">Watch</button>')+'</div>';
+  }
   function renderLivesList(){
     var listEl = document.getElementById('active-lives-list');
-    if(!listEl) return;
-    if(!cloudUser){
-      listEl.innerHTML = '<p class="muted">No live streams right now. Sign in from Profile to broadcast your camera.</p>';
-      return;
-    }
-    if(!activeLives.length){
-      listEl.innerHTML = '<p class="muted">No live streams right now. Use Go Live above to start broadcasting.</p>';
-      return;
-    }
-    listEl.innerHTML = activeLives.map(function(s){
-      var title = esc(s.title || 'Live Stream');
-      var host = esc(s.host_name || 'Creator');
-      var cat = esc(s.category || 'General');
-      var idAttr = esc(s.id || '');
-      var isMine = cloudUser && s.host_uid === cloudUser.uid && activeLiveId === s.id;
-      return '<div class="list-item"><div style="min-width:0;"><strong>'+title+'</strong><div class="small">'+host+' · '+cat+'</div></div>'+(isMine ? '<span class="small" style="color:#fda4af;font-weight:700;">Broadcasting</span>' : '<button type="button" class="btn btn-primary btn-sm" onclick="socialJoinLive(\\''+idAttr+'\\')">Watch</button>')+'</div>';
-    }).join('');
+    var feedStrip = document.getElementById('feed-live-strip');
+    var html = activeLives.length
+      ? activeLives.map(liveCardHtml).join('')
+      : '<p class="muted small">No live streams right now. Tap Go Live to broadcast.</p>';
+    if(listEl) listEl.innerHTML = html;
+    if(feedStrip) feedStrip.innerHTML = html;
   }
   function subscribeActiveLives(){
     if(liveListUnsub){ try{ liveListUnsub(); }catch(_){} liveListUnsub = null; }
-    if(!cloudUser || !window.RAMBU_WEBRTC || typeof window.RAMBU_WEBRTC.listActiveLives !== 'function'){
+    if(!window.RAMBU_WEBRTC || typeof window.RAMBU_WEBRTC.listActiveLives !== 'function'){
       activeLives = [];
       renderLivesList();
       return;
@@ -1274,7 +1655,42 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       renderLivesList();
     }, function(err){
       var listEl = document.getElementById('active-lives-list');
-      if(listEl) listEl.innerHTML = '<p class="muted" style="color:#fda4af;">'+esc(err && err.message ? err.message : 'Could not load live streams.')+'</p>';
+      if(listEl) listEl.innerHTML = '<p class="muted small" style="color:#fda4af;">'+esc(err && err.message ? err.message : 'Could not load live streams.')+'</p>';
+    });
+  }
+  function attachLiveRoomListeners(liveId){
+    if(liveDocUnsub){ try{ liveDocUnsub(); }catch(_){} liveDocUnsub = null; }
+    if(liveCommentsUnsub){ try{ liveCommentsUnsub(); }catch(_){} liveCommentsUnsub = null; }
+    if(cohostUnsub){ try{ cohostUnsub(); }catch(_){} cohostUnsub = null; }
+    if(!window.RAMBU_WEBRTC) return;
+    liveDocUnsub = window.RAMBU_WEBRTC.subscribeLiveDoc(liveId, function(data){
+      activeLiveData = data;
+      if(!data) return;
+      var vb = document.getElementById('live-viewer-badge');
+      var hb = document.getElementById('live-heart-badge');
+      if(vb) vb.textContent = Number(data.viewer_count || 0) + ' watching';
+      if(hb) hb.innerHTML = '&#9829; ' + Number(data.heart_count || 0);
+      if(data.cohost_status === 'accepted' || data.cohost_status === 'connected'){
+        setCohostGridVisible(true, data.cohost_username ? '@' + data.cohost_username : (data.cohost_name || 'Co-host'));
+      }
+    });
+    liveCommentsUnsub = window.RAMBU_WEBRTC.subscribeLiveComments(liveId, function(list){
+      var cl = document.getElementById('live-comments-list');
+      if(!cl) return;
+      if(!list.length){ cl.innerHTML = '<p class="small muted">No comments yet.</p>'; return; }
+      cl.innerHTML = list.map(function(c){
+        var tag = c.username ? '@' + esc(c.username) : esc(c.name || 'User');
+        return '<div style="font-size:12px;line-height:1.4;"><strong style="color:#facc15;">'+tag+':</strong> '+esc(c.text||'')+'</div>';
+      }).join('');
+      cl.scrollTop = cl.scrollHeight;
+    });
+    cohostUnsub = window.RAMBU_WEBRTC.subscribeCohost(liveId, function(ch){
+      if(!ch){ setCohostGridVisible(false); return; }
+      if(ch.status === 'connected' || ch.status === 'offer' || ch.status === 'accepted'){
+        setCohostGridVisible(true, ch.cohost_username ? '@' + ch.cohost_username : (ch.cohost_name || 'Co-host'));
+      } else if(ch.status === 'ended' || ch.status === 'declined'){
+        setCohostGridVisible(false);
+      }
     });
   }
   async function cleanupActiveLive(){
@@ -1282,6 +1698,8 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     try {
       if(activeLiveRole === 'host' && typeof window.RAMBU_WEBRTC.endHostLive === 'function'){
         await window.RAMBU_WEBRTC.endHostLive();
+      } else if(activeLiveRole === 'cohost' && typeof window.RAMBU_WEBRTC.endCohost === 'function'){
+        await window.RAMBU_WEBRTC.endCohost();
       } else if(activeLiveRole === 'viewer' && typeof window.RAMBU_WEBRTC.leaveLive === 'function'){
         await window.RAMBU_WEBRTC.leaveLive();
       }
@@ -1308,8 +1726,91 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     await cleanupActiveLive();
     toast('Left live room');
   };
+  window.socialSendHeart = async function(){
+    if(!cloudUser){ toast('Sign in to send hearts'); openCloudAuth(); return; }
+    if(!activeLiveId || !window.RAMBU_WEBRTC) return;
+    try { await window.RAMBU_WEBRTC.sendLiveHeart(activeLiveId); }
+    catch(err){ toast(err && err.message ? err.message : 'Could not send heart'); }
+  };
+  window.socialOpenCohostPicker = function(){
+    var picker = document.getElementById('cohost-picker');
+    var listEl = document.getElementById('cohost-picker-list');
+    if(!picker || !listEl) return;
+    picker.style.display = picker.style.display === 'none' ? 'block' : 'none';
+    if(!myFollowers.length){
+      listEl.innerHTML = '<p class="small muted">No followers to invite yet. Once someone follows you, they appear here.</p>';
+      return;
+    }
+    listEl.innerHTML = myFollowers.map(function(f){
+      var fuid = esc(f.follower_uid || '');
+      var fname = esc(f.follower_name || 'Follower');
+      var funame = esc(f.follower_username || '');
+      return '<div class="list-item"><span class="small"><strong>'+fname+'</strong>'+(funame?' @'+funame:'')+'</span><button type="button" class="btn btn-sm btn-primary" onclick="socialInviteCohost(\\''+fuid+'\\',\\''+fname+'\\',\\''+funame+'\\')">Invite</button></div>';
+    }).join('');
+  };
+  window.socialInviteCohost = async function(uid, name, username){
+    if(!activeLiveId || !window.RAMBU_WEBRTC) return;
+    var remoteEl = document.getElementById('rambu-social-cohost-video');
+    setCohostGridVisible(true, username ? '@' + username : name);
+    document.getElementById('cohost-picker').style.display = 'none';
+    try {
+      await window.RAMBU_WEBRTC.inviteCohost(activeLiveId, { uid: uid, name: name, username: username, photo_url: '' }, remoteEl, function(st){
+        setLiveStatus(st);
+        toast(st);
+      });
+    } catch(err){ toast(err && err.message ? err.message : 'Invite failed'); }
+  };
+  window.socialAcceptCohost = async function(){
+    if(!pendingCohostInvite || !window.RAMBU_WEBRTC) return;
+    if(!cloudUser){ toast('Sign in to co-host'); openCloudAuth(); return; }
+    var inv = pendingCohostInvite;
+    document.getElementById('cohost-invite-banner').style.display = 'none';
+    await cleanupActiveLive();
+    activeLiveRole = 'cohost';
+    activeLiveId = inv.liveId;
+    activeLiveTitle = 'Co-hosting with ' + inv.hostName;
+    document.getElementById('live-room-card').style.display = 'block';
+    document.getElementById('live-host-controls').style.display = 'none';
+    document.getElementById('live-viewer-controls').style.display = 'flex';
+    document.getElementById('live-room-title').textContent = activeLiveTitle;
+    document.getElementById('live-room-meta').textContent = 'Side-by-side WebRTC co-host';
+    setCohostGridVisible(true, 'You (Co-host)');
+    attachLiveRoomListeners(inv.liveId);
+    syncShareLinks();
+    try {
+      await window.RAMBU_WEBRTC.acceptCohostInvite(
+        inv.liveId,
+        document.getElementById('rambu-social-cohost-video'),
+        document.getElementById('rambu-social-live-video'),
+        function(st){ setLiveStatus(st); }
+      );
+      toast('Joined as co-host');
+    } catch(err){
+      resetLiveRoomUi();
+      toast(err && err.message ? err.message : 'Could not join as co-host');
+    }
+  };
+  window.socialDeclineCohost = async function(){
+    if(pendingCohostInvite && window.RAMBU_WEBRTC){
+      await window.RAMBU_WEBRTC.declineCohostInvite(pendingCohostInvite.liveId);
+    }
+    pendingCohostInvite = null;
+    document.getElementById('cohost-invite-banner').style.display = 'none';
+    toast('Invite declined');
+  };
+  document.getElementById('live-comment-form').onsubmit = async function(e){
+    e.preventDefault();
+    if(!cloudUser){ toast('Sign in to comment'); openCloudAuth(); return; }
+    var inp = document.getElementById('live-comment-input');
+    var txt = (inp.value || '').trim();
+    if(!txt || !activeLiveId || !window.RAMBU_WEBRTC) return;
+    try {
+      await window.RAMBU_WEBRTC.sendLiveComment(activeLiveId, txt);
+      inp.value = '';
+    } catch(err){ toast(err && err.message ? err.message : 'Could not post comment'); }
+  };
+  // Guest-friendly watch: ZERO login, OTP, PIN, or password required to watch live!
   window.socialJoinLive = async function(liveId){
-    if(!cloudUser){ toast('Sign in first to watch live'); openCloudAuth(); return; }
     if(!window.RAMBU_WEBRTC || typeof window.RAMBU_WEBRTC.joinLive !== 'function'){
       toast('Live streaming is still loading'); return;
     }
@@ -1323,13 +1824,16 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var vc = document.getElementById('live-viewer-controls');
     var v = document.getElementById('rambu-social-live-video');
     document.getElementById('live-room-title').textContent = activeLiveTitle;
-    document.getElementById('live-room-meta').textContent = (found && found.host_name ? found.host_name : 'Creator') + ' · WebRTC live';
+    var handle = found && found.host_username ? '@' + found.host_username + ' · ' : '';
+    document.getElementById('live-room-meta').textContent = handle + ((found && found.host_name) ? found.host_name : 'Creator') + ' · WebRTC live';
     if(card) card.style.display = 'block';
     if(hc) hc.style.display = 'none';
     if(vc) vc.style.display = 'flex';
     if(v){ v.muted = false; v.style.transform = 'none'; }
     hideUnmuteBtn();
     setLiveStatus('Connecting...');
+    attachLiveRoomListeners(liveId);
+    syncShareLinks();
     switchTab('live');
     try {
       await window.RAMBU_WEBRTC.joinLive({
@@ -1375,7 +1879,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     if(!window.RAMBU_WEBRTC || typeof window.RAMBU_WEBRTC.startHostLive !== 'function'){
       toast('Live streaming is still loading'); return;
     }
-    var title = (document.getElementById('live-title').value || '').trim() || 'Live Stream';
+    var titleTxt = (document.getElementById('live-title').value || '').trim() || 'Live Stream';
     var category = document.getElementById('live-category').value || 'General';
     var btn = document.getElementById('go-live-btn');
     btn.disabled = true;
@@ -1384,12 +1888,12 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       var liveId = 'live_' + cloudUser.uid.slice(0, 8) + '_' + Date.now();
       activeLiveRole = 'host';
       activeLiveId = liveId;
-      activeLiveTitle = title;
+      activeLiveTitle = titleTxt;
       var card = document.getElementById('live-room-card');
       var hc = document.getElementById('live-host-controls');
       var vc = document.getElementById('live-viewer-controls');
       var v = document.getElementById('rambu-social-live-video');
-      document.getElementById('live-room-title').textContent = title;
+      document.getElementById('live-room-title').textContent = titleTxt;
       document.getElementById('live-room-meta').textContent = category + ' · Broadcasting your camera';
       if(card) card.style.display = 'block';
       if(hc) hc.style.display = 'flex';
@@ -1397,9 +1901,11 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       if(v){ v.muted = true; v.style.transform = 'scaleX(-1)'; }
       hideUnmuteBtn();
       setLiveStatus('Starting camera...');
+      attachLiveRoomListeners(liveId);
+      syncShareLinks();
       await window.RAMBU_WEBRTC.startHostLive({
         liveId: liveId,
-        title: title,
+        title: titleTxt,
         category: category,
         videoEl: v,
         onState: function(st){ setLiveStatus(st); },
@@ -1415,18 +1921,63 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     }
   };
   window.switchTab = function(id){
-    if(id !== 'live' && activeLiveRole){
+    if(id !== 'live' && activeLiveRole === 'host'){
+      // keep user explicit on ending host stream; only leave viewer automatically
+    } else if(id !== 'live' && activeLiveRole === 'viewer'){
       cleanupActiveLive();
     }
     if(typeof origSwitchTab === 'function') origSwitchTab(id);
     if(id === 'live') renderLivesList();
+    if(id === 'explore') runPeopleSearch();
   };
-  document.getElementById('explore-search').oninput = render;
+  document.getElementById('explore-search').oninput = function(){
+    render();
+    if(searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(runPeopleSearch, 250);
+  };
+  function bindSocialSubscriptions(){
+    if(!window.RAMBU_SOCIAL) return;
+    if(onlineUnsub){ try{ onlineUnsub(); }catch(_){} onlineUnsub = null; }
+    onlineUnsub = window.RAMBU_SOCIAL.subscribeOnlineUsers(function(list){
+      onlineUsers = Array.isArray(list) ? list : [];
+      renderOnlineStrip();
+    });
+    if(followingUnsub){ try{ followingUnsub(); }catch(_){} followingUnsub = null; }
+    if(myFollowersUnsub){ try{ myFollowersUnsub(); }catch(_){} myFollowersUnsub = null; }
+    if(notifUnsub){ try{ notifUnsub(); }catch(_){} notifUnsub = null; }
+    if(cloudUser){
+      followingUnsub = window.RAMBU_SOCIAL.subscribeFollowing(function(list){
+        followingIds = new Set((list || []).map(function(f){ return f.target_uid; }));
+        renderPeopleSearch();
+        render();
+      });
+      myFollowersUnsub = window.RAMBU_SOCIAL.subscribeFollowers(cloudUser.uid, function(list){
+        myFollowers = Array.isArray(list) ? list : [];
+        render();
+      });
+      notifUnsub = window.RAMBU_SOCIAL.subscribeNotifications(function(list){
+        notifications = Array.isArray(list) ? list : [];
+        renderNotifications();
+      });
+      window.RAMBU_SOCIAL.onProfile(function(p){
+        myProfile = p || null;
+        render();
+      });
+    } else {
+      followingIds = new Set();
+      myFollowers = [];
+      notifications = [];
+      myProfile = null;
+      renderNotifications();
+    }
+    runPeopleSearch();
+  }
   window.addEventListener('rambu:auth', function(ev){
     var nextUser = ev.detail && ev.detail.user;
-    if(!nextUser && activeLiveRole) cleanupActiveLive();
+    if(!nextUser && activeLiveRole === 'host') cleanupActiveLive();
     cloudUser = nextUser;
     subscribeActiveLives();
+    bindSocialSubscriptions();
     render();
   });
   window.addEventListener('rambu:items', function(ev){ posts = (ev.detail && ev.detail.items) || []; feedErr = ev.detail && ev.detail.error; render(); });
@@ -1434,9 +1985,15 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     if(window.RAMBU_FIREBASE){
       cloudUser = window.RAMBU_FIREBASE.getUser();
       posts = window.RAMBU_FIREBASE.getItems();
-      subscribeActiveLives();
-      render();
     }
+    subscribeActiveLives();
+    bindSocialSubscriptions();
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var deepLive = params.get('live');
+      if(deepLive) setTimeout(function(){ window.socialJoinLive(deepLive); }, 400);
+    } catch(_){}
+    render();
   }
   setTimeout(bindExisting, 150);
   render();`;

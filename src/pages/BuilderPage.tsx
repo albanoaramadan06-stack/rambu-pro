@@ -7,7 +7,6 @@ import {
   History,
   MessageSquare,
   Globe,
-  Link2,
   ExternalLink,
   AlertCircle,
   RefreshCw,
@@ -24,6 +23,7 @@ import {
   CircleAlert,
   CircleDashed,
   Crown,
+  Share2,
 } from 'lucide-react';
 import {
   MODEL_OPTIONS,
@@ -96,6 +96,7 @@ export function BuilderPage({
   const [mobileShowPreview, setMobileShowPreview] = useState(false);
   const [showCodeModal, setShowCodeModal] = useState(false);
   const [showFirebaseModal, setShowFirebaseModal] = useState(false);
+  const [showShareMenu, setShowShareMenu] = useState(false);
   const [exportingPwa, setExportingPwa] = useState(false);
 
   const [generating, setGenerating] = useState(false);
@@ -409,6 +410,20 @@ export function BuilderPage({
     }
   };
 
+  const handleSharePlatform = async (platform: 'tiktok' | 'youtube') => {
+    if (!project.slug) return;
+    const url = `${window.location.origin}${safePublicPath(project.slug)}`;
+    const text = `Check out ${project.name} on RAMBU PRO: ${url}`;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // ignore clipboard errors
+    }
+    const label = platform === 'tiktok' ? 'TikTok' : 'YouTube';
+    onToast(`Link copied — paste it into your ${label} caption or description.`, 'success');
+    setShowShareMenu(false);
+  };
+
   const handleDownloadHtml = () => {
     if (!project.code_html.trim()) {
       onToast('Generate an app before downloading.', 'error');
@@ -537,18 +552,62 @@ export function BuilderPage({
 
           {project.is_published && publicUrlPath ? (
             <>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#181822] hover:bg-[#221836] border border-[#262634] text-xs font-medium text-[#F4F3F8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-              >
-                {copiedLink ? (
-                  <Check className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
-                ) : (
-                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowShareMenu((v) => !v)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#181822] hover:bg-[#221836] border border-[#262634] text-xs font-medium text-[#F4F3F8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#FACC15]" aria-hidden="true" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+                {showShareMenu && (
+                  <div className="absolute right-0 mt-1.5 w-44 rounded-lg bg-[#111118] border border-[#262634] shadow-xl p-1.5 z-50 flex flex-col gap-1">
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`Check out ${project.name}: ${window.location.origin}${publicUrlPath}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShowShareMenu(false)}
+                      className="px-2.5 py-1.5 rounded-md text-xs text-[#F4F3F8] hover:bg-[#181822] transition-colors"
+                    >
+                      WhatsApp
+                    </a>
+                    <a
+                      href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${window.location.origin}${publicUrlPath}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShowShareMenu(false)}
+                      className="px-2.5 py-1.5 rounded-md text-xs text-[#F4F3F8] hover:bg-[#181822] transition-colors"
+                    >
+                      Facebook
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleSharePlatform('tiktok')}
+                      className="text-left px-2.5 py-1.5 rounded-md text-xs text-[#F4F3F8] hover:bg-[#181822] transition-colors"
+                    >
+                      TikTok (copy link)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSharePlatform('youtube')}
+                      className="text-left px-2.5 py-1.5 rounded-md text-xs text-[#F4F3F8] hover:bg-[#181822] transition-colors"
+                    >
+                      YouTube (copy link)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCopyLink();
+                        setShowShareMenu(false);
+                      }}
+                      className="text-left px-2.5 py-1.5 rounded-md text-xs font-semibold text-[#FACC15] hover:bg-[#181822] transition-colors"
+                    >
+                      {copiedLink ? 'Copied!' : 'Copy Link'}
+                    </button>
+                  </div>
                 )}
-                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
-              </button>
+              </div>
               <a
                 href={publicUrlPath}
                 className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#221836] hover:bg-[#2D2047] border border-[#7C3AED]/40 text-xs font-medium text-[#F4F3F8] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"

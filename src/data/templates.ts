@@ -5,11 +5,11 @@ export const APP_TEMPLATES: AppTemplate[] = [
     id: 'social-app',
     title: 'Social App',
     category: 'Community',
-    summary: 'Creator feed with likes, bookmarks, story tray, post composer, comments drawer, and user profile tabs.',
+    summary: 'Real social network with unique usernames, Search, Online Now, Live Now, WebRTC Go Live, co-hosting, notifications, and sharing.',
     accent: '#A78BFA',
     previewKind: 'social',
     prompt:
-      'Build a mobile-first modern Social App called PulseFeed in a sleek dark theme with purple and yellow accents. Include bottom navigation tabs for Feed, Explore, Create, Activity, and Profile. Features: horizontal story tray, post cards with like toggle + live counter, bookmark toggle, inline comment composer drawer, working Create Post modal that appends new posts to the feed, Explore category filter chips and live search input, Activity notifications tab, and Profile tab with Posts/Saved switcher and edit bio modal. Persist posts, likes, and bookmarks in localStorage wrapped in try/catch. Use inline SVG avatars and icons, zero alerts, smooth transitions.',
+      'Build a mobile-first real Social Live App wired to window.RAMBU_SOCIAL, window.RAMBU_WEBRTC, window.RAMBU_SHARE, and window.RAMBU_FIREBASE. Include tabs for Feed, Search, Live, Create, and Profile. Features: real profile setup with display name, unique @username, photo URL, bio, real Search people by name or username with Follow/Unfollow, Online Now green-dot list from Firestore heartbeat, Live Now list with host photo, username, viewer count, Go Live with WebRTC camera/mic + live comments + hearts + side-by-side co-host invite, in-app notifications when followed creators go live, guest watching without login, exact safety text "RAMBU will never ask for OTP, PIN, or password to watch live.", and share buttons for WhatsApp, Facebook, TikTok, YouTube, and Copy Link. Zero fake people, zero fake online users, zero fake lives, zero alerts.',
   },
   {
     id: 'wallet-app',

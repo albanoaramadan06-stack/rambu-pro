@@ -296,6 +296,14 @@
         "category": { "type": "string", "maxLength": 60 },
         "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "status": { "type": "string", "enum": ["live", "ended"] },
+        "host_username": { "type": "string", "maxLength": 30 },
+        "viewer_count": { "type": "integer", "minimum": 0 },
+        "heart_count": { "type": "integer", "minimum": 0 },
+        "cohost_uid": { "type": "string", "maxLength": 128 },
+        "cohost_name": { "type": "string", "maxLength": 80 },
+        "cohost_username": { "type": "string", "maxLength": 30 },
+        "cohost_photo": { "type": "string", "maxLength": 1000 },
+        "cohost_status": { "type": "string", "enum": ["none", "invited", "accepted", "declined"] },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" }
       },
@@ -645,6 +653,101 @@
         "created_at": { "type": "string", "format": "date-time" }
       },
       "required": ["serial", "label", "added_by", "created_at"]
+    },
+    "SocialProfile": {
+      "title": "Public Social Profile",
+      "description": "Publicly readable social profile (zero email/PII) with unique username and online presence heartbeat.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 30, "pattern": "^[a-z0-9_]+$" },
+        "photo_url": { "type": "string", "maxLength": 1000 },
+        "bio": { "type": "string", "maxLength": 240 },
+        "online": { "type": "boolean" },
+        "last_seen": { "type": "string", "format": "date-time" },
+        "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "username", "photo_url", "bio", "online", "last_seen", "app_id", "created_at", "updated_at"]
+    },
+    "UsernameClaim": {
+      "title": "Unique Username Reservation",
+      "description": "Atomic unique handle reservation mapping lowercase username to owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "created_at"]
+    },
+    "FollowRelation": {
+      "title": "Social Follow Edge",
+      "description": "Public follower-to-target relationship edge scoped to social profiles.",
+      "type": "object",
+      "properties": {
+        "follower_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "target_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "follower_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "follower_username": { "type": "string", "maxLength": 30 },
+        "target_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "target_username": { "type": "string", "maxLength": 30 },
+        "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["follower_uid", "target_uid", "follower_name", "follower_username", "target_name", "target_username", "app_id", "created_at"]
+    },
+    "LiveComment": {
+      "title": "Live Stream Comment",
+      "description": "Real-time comment posted inside a WebRTC live room by a signed-in viewer.",
+      "type": "object",
+      "properties": {
+        "user_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photo_url": { "type": "string", "maxLength": 1000 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_uid", "username", "name", "photo_url", "text", "created_at"]
+    },
+    "CohostSession": {
+      "title": "Live Co-Host WebRTC Signaling Record",
+      "description": "Side-by-side co-host invite and SDP signaling document under a live room.",
+      "type": "object",
+      "properties": {
+        "host_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cohost_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cohost_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "cohost_username": { "type": "string", "maxLength": 30 },
+        "cohost_photo": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["invited", "accepted", "offer", "connected", "declined", "ended"] },
+        "offer": { "type": "string", "maxLength": 30000 },
+        "answer": { "type": "string", "maxLength": 30000 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["host_uid", "cohost_uid", "cohost_name", "cohost_username", "cohost_photo", "status", "created_at", "updated_at"]
+    },
+    "SocialNotification": {
+      "title": "Social Activity Notification",
+      "description": "Per-user real-time alert when a followed creator goes live, sends a co-host invite, or gains a follower.",
+      "type": "object",
+      "properties": {
+        "target_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "from_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "from_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "from_username": { "type": "string", "maxLength": 30 },
+        "from_photo": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["live_started", "cohost_invite", "new_follower"] },
+        "live_id": { "type": "string", "maxLength": 128 },
+        "live_title": { "type": "string", "maxLength": 140 },
+        "read": { "type": "boolean" },
+        "app_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["target_uid", "from_uid", "from_name", "from_username", "from_photo", "type", "live_id", "live_title", "read", "app_id", "created_at"]
     }
   },
   "firestore": {
@@ -767,6 +870,38 @@
     "/authenticSerials/{serial}": {
       "schema": { "$ref": "#/entities/AuthenticSerial" },
       "description": "Super-Admin-only registry of authentic product serial codes."
+    },
+    "/socialProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/SocialProfile" },
+      "description": "Publicly readable social user profiles and real-time online presence (no email/PII)."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Atomic unique username reservations mapped to Firebase Auth UID."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/FollowRelation" },
+      "description": "Public social follow/unfollow relationship edges."
+    },
+    "/lives/{liveId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/LiveComment" },
+      "description": "Publicly readable live stream comments posted by signed-in users."
+    },
+    "/lives/{liveId}/cohost/{slotId}": {
+      "schema": { "$ref": "#/entities/CohostSession" },
+      "description": "Co-host WebRTC invite and SDP signaling document."
+    },
+    "/lives/{liveId}/cohost/{slotId}/hostCandidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates trickled from the host for the co-host peer connection."
+    },
+    "/lives/{liveId}/cohost/{slotId}/cohostCandidates/{candId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates trickled from the co-host peer connection."
+    },
+    "/socialNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/SocialNotification" },
+      "description": "Private per-user alerts when followed creators go live or invite to co-host."
     }
   }
 }

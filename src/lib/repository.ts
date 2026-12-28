@@ -189,6 +189,24 @@ async function ensureProfile(user: User): Promise<UserProfile> {
       updated_at: nowIso,
     };
   } catch (err) {
+    const errStr = err instanceof Error ? err.message : String(err);
+    if (
+      errStr.toLowerCase().includes('offline') ||
+      errStr.toLowerCase().includes('unavailable') ||
+      errStr.toLowerCase().includes('deadline exceeded') ||
+      errStr.toLowerCase().includes('network')
+    ) {
+      console.warn('Firestore offline during ensureProfile, using local profile fallback:', errStr);
+      const nowIso = new Date().toISOString();
+      return {
+        id: user.uid,
+        email,
+        full_name: fallbackName,
+        default_model: 'gemini-2.5-pro',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

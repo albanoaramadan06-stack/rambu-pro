@@ -63,8 +63,21 @@ service cloud.firestore {
     }
 
     function isLiveHost(liveId) {
-      return exists(/databases/$(database)/documents/lives/$(liveId)) &&
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/lives/$(liveId)) &&
         get(/databases/$(database)/documents/lives/$(liveId)).data.host_uid == request.auth.uid;
+    }
+
+    function isGuestViewerId(id) {
+      return id is string && id.matches('^guest_[a-zA-Z0-9_-]{8,40}$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 30 && name.matches('^[a-z0-9_]+$');
+    }
+
+    function isHttpsOrEmpty(url) {
+      return url is string && url.size() <= 1000 && (url == '' || url.matches('^https://.*$'));
     }
 
     // -------------------------------------------------------------------------
@@ -195,9 +208,7 @@ service cloud.firestore {
         data.host_name is string &&
         data.host_name.size() >= 1 &&
         data.host_name.size() <= 80 &&
-        data.host_photo is string &&
-        data.host_photo.size() <= 1000 &&
-        (data.host_photo == '' || data.host_photo.matches('^https://.*$')) &&
+        isHttpsOrEmpty(data.host_photo) &&
         data.title is string &&
         data.title.size() >= 1 &&
         data.title.size() <= 140 &&
@@ -207,8 +218,114 @@ service cloud.firestore {
         isValidId(data.app_id) &&
         data.status is string &&
         data.status in ['live', 'ended'] &&
+        (!('host_username' in data) || (data.host_username is string && data.host_username.size() <= 30)) &&
+        (!('viewer_count' in data) || (data.viewer_count is int && data.viewer_count >= 0 && data.viewer_count <= 1000000)) &&
+        (!('heart_count' in data) || (data.heart_count is int && data.heart_count >= 0 && data.heart_count <= 10000000)) &&
+        (!('cohost_uid' in data) || (data.cohost_uid is string && data.cohost_uid.size() <= 128)) &&
+        (!('cohost_name' in data) || (data.cohost_name is string && data.cohost_name.size() <= 80)) &&
+        (!('cohost_username' in data) || (data.cohost_username is string && data.cohost_username.size() <= 30)) &&
+        (!('cohost_photo' in data) || isHttpsOrEmpty(data.cohost_photo)) &&
+        (!('cohost_status' in data) || (data.cohost_status is string && data.cohost_status in ['none', 'invited', 'accepted', 'declined'])) &&
         data.created_at is timestamp &&
         data.updated_at is timestamp;
+    }
+
+    function isValidSocialProfile(data, uid) {
+      return data.uid is string &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        isValidUsername(data.username) &&
+        isHttpsOrEmpty(data.photo_url) &&
+        data.bio is string &&
+        data.bio.size() <= 240 &&
+        data.online is bool &&
+        data.last_seen is timestamp &&
+        data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidFollow(data, followId) {
+      return data.follower_uid is string &&
+        isValidId(data.follower_uid) &&
+        data.target_uid is string &&
+        isValidId(data.target_uid) &&
+        data.follower_uid != data.target_uid &&
+        followId == data.follower_uid + '_' + data.target_uid &&
+        data.follower_name is string &&
+        data.follower_name.size() >= 1 &&
+        data.follower_name.size() <= 80 &&
+        data.follower_username is string &&
+        data.follower_username.size() <= 30 &&
+        data.target_name is string &&
+        data.target_name.size() >= 1 &&
+        data.target_name.size() <= 80 &&
+        data.target_username is string &&
+        data.target_username.size() <= 30 &&
+        data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.created_at is timestamp;
+    }
+
+    function isValidLiveComment(data) {
+      return data.user_uid is string &&
+        isValidId(data.user_uid) &&
+        data.username is string &&
+        data.username.size() <= 30 &&
+        data.name is string &&
+        data.name.size() >= 1 &&
+        data.name.size() <= 80 &&
+        isHttpsOrEmpty(data.photo_url) &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 400 &&
+        data.created_at is timestamp;
+    }
+
+    function isValidCohostSession(data) {
+      return data.host_uid is string &&
+        isValidId(data.host_uid) &&
+        data.cohost_uid is string &&
+        isValidId(data.cohost_uid) &&
+        data.cohost_name is string &&
+        data.cohost_name.size() >= 1 &&
+        data.cohost_name.size() <= 80 &&
+        data.cohost_username is string &&
+        data.cohost_username.size() <= 30 &&
+        isHttpsOrEmpty(data.cohost_photo) &&
+        data.status is string &&
+        data.status in ['invited', 'accepted', 'offer', 'connected', 'declined', 'ended'] &&
+        (!('offer' in data) || (data.offer is string && data.offer.size() <= 30000)) &&
+        (!('answer' in data) || (data.answer is string && data.answer.size() <= 30000)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidSocialNotification(data) {
+      return data.target_uid is string &&
+        isValidId(data.target_uid) &&
+        data.from_uid is string &&
+        isValidId(data.from_uid) &&
+        data.from_name is string &&
+        data.from_name.size() >= 1 &&
+        data.from_name.size() <= 80 &&
+        data.from_username is string &&
+        data.from_username.size() <= 30 &&
+        isHttpsOrEmpty(data.from_photo) &&
+        data.type is string &&
+        data.type in ['live_started', 'cohost_invite', 'new_follower'] &&
+        data.live_id is string &&
+        data.live_id.size() <= 128 &&
+        data.live_title is string &&
+        data.live_title.size() <= 140 &&
+        data.read is bool &&
+        data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.created_at is timestamp;
     }
 
     function isValidLiveViewer(data) {
@@ -813,8 +930,9 @@ service cloud.firestore {
     // /lives/{liveId} — WebRTC Live Streaming Rooms & Signaling Subcollections
     // -------------------------------------------------------------------------
     match /lives/{liveId} {
-      allow get: if isSignedIn() && isValidId(liveId);
-      allow list: if isSignedIn();
+      // Public read so guests can browse Live Now and watch without login, OTP, PIN, or password.
+      allow get: if isValidId(liveId);
+      allow list: if true;
 
       allow create: if isSignedIn() &&
         isValidId(liveId) &&
@@ -822,66 +940,81 @@ service cloud.firestore {
         incoming().host_uid == request.auth.uid &&
         incoming().status == 'live' &&
         incoming().keys().hasAll(['host_uid', 'host_name', 'host_photo', 'title', 'category', 'app_id', 'status', 'created_at', 'updated_at']) &&
-        incoming().keys().hasOnly(['host_uid', 'host_name', 'host_photo', 'title', 'category', 'app_id', 'status', 'created_at', 'updated_at']) &&
+        incoming().keys().hasOnly(['host_uid', 'host_name', 'host_photo', 'host_username', 'title', 'category', 'app_id', 'status', 'viewer_count', 'heart_count', 'cohost_uid', 'cohost_name', 'cohost_username', 'cohost_photo', 'cohost_status', 'created_at', 'updated_at']) &&
         incoming().created_at == request.time &&
         incoming().updated_at == request.time;
 
       allow update: if isSignedIn() &&
         isValidId(liveId) &&
         isValidLiveStream(incoming()) &&
-        existing().host_uid == request.auth.uid &&
         incoming().host_uid == existing().host_uid &&
         incoming().app_id == existing().app_id &&
         incoming().created_at == existing().created_at &&
-        incoming().updated_at == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'updated_at']);
+        incoming().updated_at == request.time && (
+          (existing().host_uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'viewer_count', 'heart_count', 'cohost_uid', 'cohost_name', 'cohost_username', 'cohost_photo', 'cohost_status', 'updated_at'])) ||
+          (existing().cohost_uid == request.auth.uid &&
+            incoming().cohost_status in ['accepted', 'declined', 'none'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['cohost_status', 'updated_at'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['heart_count', 'updated_at']) &&
+            incoming().heart_count == existing().get('heart_count', 0) + 1)
+        );
 
       allow delete: if isSignedIn() &&
         isValidId(liveId) &&
         existing().host_uid == request.auth.uid;
 
+      // Per-viewer WebRTC signaling. Guest IDs (guest_<id>) allow unauthenticated
+      // guests to watch real WebRTC live video without login, OTP, PIN, or password.
       match /viewers/{viewerId} {
-        allow get: if isSignedIn() &&
-          isValidId(liveId) &&
-          isValidId(viewerId) &&
-          (existing().viewer_uid == request.auth.uid || isLiveHost(liveId));
+        allow get: if isValidId(liveId) && isValidId(viewerId) && (
+          isGuestViewerId(viewerId) ||
+          (isSignedIn() && (existing().viewer_uid == request.auth.uid || isLiveHost(liveId)))
+        );
         allow list: if isSignedIn() &&
           isValidId(liveId) &&
           (isLiveHost(liveId) || existing().viewer_uid == request.auth.uid);
 
-        allow create: if isSignedIn() &&
-          isValidId(liveId) &&
+        allow create: if isValidId(liveId) &&
           isValidId(viewerId) &&
-          request.auth.uid == viewerId &&
           isValidLiveViewer(incoming()) &&
-          incoming().viewer_uid == request.auth.uid &&
+          incoming().viewer_uid == viewerId &&
           incoming().status == 'joining' &&
           incoming().keys().hasAll(['viewer_uid', 'viewer_name', 'status', 'created_at', 'updated_at']) &&
           incoming().keys().hasOnly(['viewer_uid', 'viewer_name', 'offer', 'answer', 'status', 'created_at', 'updated_at']) &&
           incoming().created_at == request.time &&
-          incoming().updated_at == request.time;
+          incoming().updated_at == request.time && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && request.auth.uid == viewerId)
+          );
 
-        allow update: if isSignedIn() &&
-          isValidId(liveId) &&
+        allow update: if isValidId(liveId) &&
           isValidId(viewerId) &&
           isValidLiveViewer(incoming()) &&
           incoming().viewer_uid == existing().viewer_uid &&
           incoming().created_at == existing().created_at &&
           incoming().updated_at == request.time && (
-            (existing().viewer_uid == request.auth.uid &&
+            ((isGuestViewerId(viewerId) || (isSignedIn() && existing().viewer_uid == request.auth.uid)) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'status', 'updated_at'])) ||
             (isLiveHost(liveId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['offer', 'status', 'updated_at']))
           );
 
-        allow delete: if isSignedIn() &&
-          isValidId(liveId) &&
-          isValidId(viewerId) &&
-          (existing().viewer_uid == request.auth.uid || isLiveHost(liveId));
+        allow delete: if isValidId(liveId) &&
+          isValidId(viewerId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (existing().viewer_uid == request.auth.uid || isLiveHost(liveId)))
+          );
 
         match /hostCandidates/{candId} {
-          allow get: if isSignedIn() && isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (request.auth.uid == viewerId || isLiveHost(liveId));
-          allow list: if isSignedIn() && isValidId(liveId) && isValidId(viewerId) && (request.auth.uid == viewerId || isLiveHost(liveId));
+          allow get: if isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (request.auth.uid == viewerId || isLiveHost(liveId)))
+          );
+          allow list: if isValidId(liveId) && isValidId(viewerId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (request.auth.uid == viewerId || isLiveHost(liveId)))
+          );
 
           allow create: if isSignedIn() &&
             isValidId(liveId) &&
@@ -899,22 +1032,123 @@ service cloud.firestore {
         }
 
         match /viewerCandidates/{candId} {
-          allow get: if isSignedIn() && isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (request.auth.uid == viewerId || isLiveHost(liveId));
-          allow list: if isSignedIn() && isValidId(liveId) && isValidId(viewerId) && (request.auth.uid == viewerId || isLiveHost(liveId));
+          allow get: if isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (request.auth.uid == viewerId || isLiveHost(liveId)))
+          );
+          allow list: if isValidId(liveId) && isValidId(viewerId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (request.auth.uid == viewerId || isLiveHost(liveId)))
+          );
 
-          allow create: if isSignedIn() &&
-            isValidId(liveId) &&
+          allow create: if isValidId(liveId) &&
             isValidId(viewerId) &&
             isValidId(candId) &&
-            request.auth.uid == viewerId &&
+            isValidIceCandidate(incoming()) &&
+            incoming().keys().hasAll(['candidate', 'created_at']) &&
+            incoming().keys().hasOnly(['candidate', 'created_at']) &&
+            incoming().created_at == request.time && (
+              isGuestViewerId(viewerId) ||
+              (isSignedIn() && request.auth.uid == viewerId)
+            );
+
+          allow update: if false;
+
+          allow delete: if isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (
+            isGuestViewerId(viewerId) ||
+            (isSignedIn() && (request.auth.uid == viewerId || isLiveHost(liveId)))
+          );
+        }
+      }
+
+      // Live comments: guests can read, login required to post.
+      match /comments/{commentId} {
+        allow get: if isValidId(liveId) && isValidId(commentId);
+        allow list: if isValidId(liveId);
+
+        allow create: if isSignedIn() &&
+          isValidId(liveId) &&
+          isValidId(commentId) &&
+          isValidLiveComment(incoming()) &&
+          incoming().user_uid == request.auth.uid &&
+          incoming().keys().hasAll(['user_uid', 'username', 'name', 'photo_url', 'text', 'created_at']) &&
+          incoming().keys().hasOnly(['user_uid', 'username', 'name', 'photo_url', 'text', 'created_at']) &&
+          incoming().created_at == request.time;
+
+        allow update: if false;
+        allow delete: if isSignedIn() &&
+          isValidId(liveId) &&
+          isValidId(commentId) &&
+          (existing().user_uid == request.auth.uid || isLiveHost(liveId));
+      }
+
+      // Co-host WebRTC side-by-side signaling (host <-> invited follower).
+      match /cohost/{slotId} {
+        allow get: if isValidId(liveId) && isValidId(slotId) && (
+          isLiveHost(liveId) ||
+          (isSignedIn() && existing().cohost_uid == request.auth.uid) ||
+          existing().status in ['accepted', 'offer', 'connected']
+        );
+        allow list: if isValidId(liveId) && isSignedIn() && (
+          isLiveHost(liveId) || existing().cohost_uid == request.auth.uid
+        );
+
+        allow create: if isSignedIn() &&
+          isValidId(liveId) &&
+          slotId == 'main' &&
+          isLiveHost(liveId) &&
+          isValidCohostSession(incoming()) &&
+          incoming().host_uid == request.auth.uid &&
+          incoming().keys().hasAll(['host_uid', 'cohost_uid', 'cohost_name', 'cohost_username', 'cohost_photo', 'status', 'created_at', 'updated_at']) &&
+          incoming().keys().hasOnly(['host_uid', 'cohost_uid', 'cohost_name', 'cohost_username', 'cohost_photo', 'status', 'offer', 'answer', 'created_at', 'updated_at']) &&
+          incoming().created_at == request.time &&
+          incoming().updated_at == request.time;
+
+        allow update: if isSignedIn() &&
+          isValidId(liveId) &&
+          slotId == 'main' &&
+          isValidCohostSession(incoming()) &&
+          incoming().host_uid == existing().host_uid &&
+          incoming().created_at == existing().created_at &&
+          incoming().updated_at == request.time && (
+            (isLiveHost(liveId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['cohost_uid', 'cohost_name', 'cohost_username', 'cohost_photo', 'status', 'offer', 'answer', 'updated_at'])) ||
+            (existing().cohost_uid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'answer', 'offer', 'updated_at']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(liveId) && slotId == 'main' && (
+          isLiveHost(liveId) || existing().cohost_uid == request.auth.uid
+        );
+
+        match /hostCandidates/{candId} {
+          allow get: if isSignedIn() && isValidId(liveId) && isValidId(candId);
+          allow list: if isSignedIn() && isValidId(liveId);
+          allow create: if isSignedIn() && isValidId(liveId) && isValidId(candId) && isLiveHost(liveId) &&
             isValidIceCandidate(incoming()) &&
             incoming().keys().hasAll(['candidate', 'created_at']) &&
             incoming().keys().hasOnly(['candidate', 'created_at']) &&
             incoming().created_at == request.time;
-
           allow update: if false;
+          allow delete: if isSignedIn() && isValidId(liveId) && isValidId(candId) && isLiveHost(liveId);
+        }
 
-          allow delete: if isSignedIn() && isValidId(liveId) && isValidId(viewerId) && isValidId(candId) && (request.auth.uid == viewerId || isLiveHost(liveId));
+        match /cohostCandidates/{candId} {
+          allow get: if isSignedIn() && isValidId(liveId) && isValidId(candId);
+          allow list: if isSignedIn() && isValidId(liveId);
+          allow create: if isSignedIn() && isValidId(liveId) && isValidId(candId) &&
+            exists(/databases/$(database)/documents/lives/$(liveId)/cohost/$(slotId)) &&
+            get(/databases/$(database)/documents/lives/$(liveId)/cohost/$(slotId)).data.cohost_uid == request.auth.uid &&
+            isValidIceCandidate(incoming()) &&
+            incoming().keys().hasAll(['candidate', 'created_at']) &&
+            incoming().keys().hasOnly(['candidate', 'created_at']) &&
+            incoming().created_at == request.time;
+          allow update: if false;
+          allow delete: if isSignedIn() && isValidId(liveId) && isValidId(candId) && (
+            isLiveHost(liveId) ||
+            (exists(/databases/$(database)/documents/lives/$(liveId)/cohost/$(slotId)) &&
+              get(/databases/$(database)/documents/lives/$(liveId)/cohost/$(slotId)).data.cohost_uid == request.auth.uid)
+          );
         }
       }
     }
@@ -1448,6 +1682,108 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['label']);
 
       allow delete: if isSuperAdmin() && isValidId(serial);
+    }
+
+    // -------------------------------------------------------------------------
+    // /socialProfiles/{uid} — Public Social Profiles & Online Presence (No Email/PII)
+    // -------------------------------------------------------------------------
+    match /socialProfiles/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidSocialProfile(incoming(), uid) &&
+        incoming().keys().hasAll(['uid', 'name', 'username', 'photo_url', 'bio', 'online', 'last_seen', 'app_id', 'created_at', 'updated_at']) &&
+        incoming().keys().hasOnly(['uid', 'name', 'username', 'photo_url', 'bio', 'online', 'last_seen', 'app_id', 'created_at', 'updated_at']) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        incoming().last_seen == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        existing().uid == request.auth.uid &&
+        isValidSocialProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'photo_url', 'bio', 'online', 'last_seen', 'app_id', 'updated_at']);
+
+      allow delete: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /usernames/{username} — Atomic Unique Username Reservation
+    // -------------------------------------------------------------------------
+    match /usernames/{username} {
+      allow get: if isValidUsername(username);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidUsername(username) &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'created_at']) &&
+        incoming().keys().hasOnly(['uid', 'created_at']) &&
+        incoming().created_at == request.time &&
+        !exists(/databases/$(database)/documents/usernames/$(username));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidUsername(username) &&
+        existing().uid == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /follows/{followId} — Public Follow / Unfollow Graph
+    // -------------------------------------------------------------------------
+    match /follows/{followId} {
+      allow get: if isValidId(followId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+        isValidId(followId) &&
+        isValidFollow(incoming(), followId) &&
+        incoming().follower_uid == request.auth.uid &&
+        incoming().keys().hasAll(['follower_uid', 'target_uid', 'follower_name', 'follower_username', 'target_name', 'target_username', 'app_id', 'created_at']) &&
+        incoming().keys().hasOnly(['follower_uid', 'target_uid', 'follower_name', 'follower_username', 'target_name', 'target_username', 'app_id', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(followId) &&
+        existing().follower_uid == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /socialNotifications/{notifId} — Private Live & Social Notifications
+    // -------------------------------------------------------------------------
+    match /socialNotifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && existing().target_uid == request.auth.uid;
+      allow list: if isSignedIn() && existing().target_uid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
+        isValidSocialNotification(incoming()) &&
+        incoming().from_uid == request.auth.uid &&
+        incoming().read == false &&
+        incoming().keys().hasAll(['target_uid', 'from_uid', 'from_name', 'from_username', 'from_photo', 'type', 'live_id', 'live_title', 'read', 'app_id', 'created_at']) &&
+        incoming().keys().hasOnly(['target_uid', 'from_uid', 'from_name', 'from_username', 'from_photo', 'type', 'live_id', 'live_title', 'read', 'app_id', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(notifId) &&
+        existing().target_uid == request.auth.uid &&
+        isValidSocialNotification(incoming()) &&
+        incoming().target_uid == existing().target_uid &&
+        incoming().from_uid == existing().from_uid &&
+        incoming().created_at == existing().created_at &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isSignedIn() && isValidId(notifId) && existing().target_uid == request.auth.uid;
     }
   }
 }

@@ -79,6 +79,14 @@ test('injectFirebaseRuntime injects real config, Google/Email Auth, Firestore on
   assert.ok(injectedOnce.includes('https://hn.algolia.com/api/v1/search'));
   assert.ok(injectedOnce.includes('window.RAMBU_PAYMENTS'));
   assert.ok(injectedOnce.includes("collection(db, 'orders')"));
+  assert.ok(injectedOnce.includes('window.RAMBU_SOCIAL'));
+  assert.ok(injectedOnce.includes('window.RAMBU_SHARE'));
+  assert.ok(injectedOnce.includes('socialProfiles'));
+  assert.ok(injectedOnce.includes('usernames'));
+  assert.ok(injectedOnce.includes('follows'));
+  assert.ok(injectedOnce.includes('socialNotifications'));
+  assert.ok(injectedOnce.includes('cohostCandidates'));
+  assert.ok(injectedOnce.includes('getGuestViewerId'));
 
   // Readiness checklist detects 7/8 unpublished and 8/8 once published
   const unpublishedReport = analyzeProjectReadiness(

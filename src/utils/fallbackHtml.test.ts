@@ -54,11 +54,12 @@ test('football scores app uses real ESPN API with all 6 leagues, 60s refresh, Re
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
 });
 
-test('social template includes WebRTC Live tab wired to window.RAMBU_WEBRTC with zero fake sample video', () => {
+test('social template includes real Social Live (Search, Online Now, Live Now, Go Live, co-host, safety notice, share buttons) with zero fake data', () => {
   const html = buildFallbackAppHtml('Social community app with live video');
   assert.ok(html.includes('id="view-live"'));
   assert.ok(html.includes('data-tab="live"'));
   assert.ok(html.includes('id="rambu-social-live-video"'));
+  assert.ok(html.includes('id="rambu-social-cohost-video"'));
   assert.ok(html.includes('window.RAMBU_WEBRTC.startHostLive'));
   assert.ok(html.includes('window.RAMBU_WEBRTC.joinLive'));
   assert.ok(html.includes('window.RAMBU_WEBRTC.listActiveLives'));
@@ -66,9 +67,32 @@ test('social template includes WebRTC Live tab wired to window.RAMBU_WEBRTC with
   assert.ok(html.includes('window.RAMBU_WEBRTC.toggleCamera'));
   assert.ok(html.includes('window.RAMBU_WEBRTC.endHostLive'));
   assert.ok(html.includes('window.RAMBU_WEBRTC.reconnectLive'));
+  assert.ok(html.includes('window.RAMBU_WEBRTC.inviteCohost'));
+  assert.ok(html.includes('window.RAMBU_WEBRTC.acceptCohostInvite'));
+  assert.ok(html.includes('window.RAMBU_WEBRTC.sendLiveComment'));
+  assert.ok(html.includes('window.RAMBU_WEBRTC.sendLiveHeart'));
+  assert.ok(html.includes('window.RAMBU_SOCIAL.saveProfile'));
+  assert.ok(html.includes('window.RAMBU_SOCIAL.searchPeople'));
+  assert.ok(html.includes('window.RAMBU_SOCIAL.subscribeOnlineUsers'));
+  assert.ok(html.includes('window.RAMBU_SOCIAL.followUser'));
+  assert.ok(html.includes('window.RAMBU_SOCIAL.subscribeNotifications'));
+  assert.ok(html.includes('Search'));
+  assert.ok(html.includes('Online Now'));
+  assert.ok(html.includes('Live Now'));
+  assert.ok(html.includes('Go Live'));
+  assert.ok(html.includes('RAMBU will never ask for OTP, PIN, or password to watch live.'));
+  assert.ok(html.includes('WhatsApp'));
+  assert.ok(html.includes('Facebook'));
+  assert.ok(html.includes('TikTok'));
+  assert.ok(html.includes('YouTube'));
+  assert.ok(html.includes('Copy Link'));
   assert.ok(html.includes('Tap to Unmute / Play'));
   assert.ok(!html.includes('BigBuckBunny'));
   assert.ok(!html.includes('SAMPLE_STREAM_URL'));
+  assert.ok(!html.includes('Maya Lin'));
+  assert.ok(!html.includes('Devon Brooks'));
+  // Guest watching must NOT be gated by a sign-in redirect
+  assert.ok(!html.includes("Sign in first to watch live"));
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(scriptMatch && scriptMatch[1], 'missing inline script');
   assert.doesNotThrow(() => new Function(scriptMatch[1]));
