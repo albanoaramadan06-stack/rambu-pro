@@ -1,3 +1,5 @@
+import { injectPwaAndGpsRuntime } from './appPwaRuntime.ts';
+
 export interface FirebaseFullConfig {
   projectId: string;
   appId: string;
@@ -1427,5 +1429,8 @@ export function injectFirebaseRuntime(rawHtml: string, options: InjectFirebaseOp
     html = `${html}\n${scriptBlock}`;
   }
 
-  return html;
+  return injectPwaAndGpsRuntime(html, {
+    appName: options.appName,
+    prompt: options.prompt,
+  });
 }

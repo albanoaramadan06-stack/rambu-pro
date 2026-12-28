@@ -1,3 +1,5 @@
+import { injectPwaAndGpsRuntime } from './appPwaRuntime.ts';
+
 const SLUG_RE = /^[a-z0-9-]{1,100}$/;
 export const SAMPLE_STREAM_URL =
   'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4';
@@ -924,12 +926,35 @@ function buildLiveStreamRuntimePatch(): string {
 </script>`;
 }
 
+export interface PreparePublishedOptions {
+  slug?: string;
+  appName?: string;
+}
+
+function readTitleFallback(html: string, slug?: string): string {
+  const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  if (m && m[1] && m[1].trim()) {
+    return m[1].trim().slice(0, 60);
+  }
+  if (slug) {
+    return slug
+      .split('-')
+      .filter(Boolean)
+      .map((w) => w[0].toUpperCase() + w.slice(1))
+      .join(' ');
+  }
+  return 'App';
+}
+
 /**
  * Ensures a published standalone HTML document served over HTTP/HTTPS never
  * triggers false opaque-origin sandbox checks and fixes known generated-app
  * event-shape / unguarded .split() / Live Room player bugs without adding wrappers or iframes.
  */
-export function prepareStandalonePublishedHtml(rawHtml: string): string {
+export function prepareStandalonePublishedHtml(
+  rawHtml: string,
+  options?: PreparePublishedOptions
+): string {
   let html = String(rawHtml ?? '').trim();
   if (!html) return '';
 
@@ -994,6 +1019,12 @@ export function prepareStandalonePublishedHtml(rawHtml: string): string {
     } else {
       html = `${html}\n${patch}`;
     }
+  }
+
+  const slug = options?.slug ? String(options.slug).trim() : '';
+  if (slug) {
+    const appName = (options?.appName || '').trim() || readTitleFallback(html, slug);
+    html = injectPwaAndGpsRuntime(html, { slug, appName });
   }
 
   return html;

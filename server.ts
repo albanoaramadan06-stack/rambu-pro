@@ -14,6 +14,12 @@ import {
   type FirebaseFullConfig,
   type GeneratedItemKind,
 } from './src/utils/firebaseInjector.ts';
+import {
+  buildPublishedAppManifest,
+  buildPublishedAppServiceWorker,
+  generateAppIconSvg,
+} from './src/utils/appPwaRuntime.ts';
+import { generateAppIconPng } from './src/utils/appIconPng.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,7 +89,26 @@ function upgradeOlderPublishedWebRtc(rawHtml: string, slug: string): string {
   });
 }
 
-async function fetchPublishedAppHtml(slug: string): Promise<string | null> {
+interface PublishedAppRecord {
+  codeHtml: string;
+  name: string;
+}
+
+const PUBLISHED_META_CACHE = new Map<string, { name: string; expiresAt: number }>();
+
+function extractTitleFromHtml(html: string, slug: string): string {
+  const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  if (m && m[1] && m[1].trim()) {
+    return m[1].trim().slice(0, 60);
+  }
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+async function fetchPublishedAppRecord(slug: string): Promise<PublishedAppRecord | null> {
   if (!isValidPublishedSlug(slug)) return null;
   const { projectId, firestoreDatabaseId } = FIREBASE_PUBLIC_CONFIG;
   if (!projectId || !firestoreDatabaseId) {
@@ -105,10 +130,35 @@ async function fetchPublishedAppHtml(slug: string): Promise<string | null> {
     throw new Error(`Firestore returned HTTP ${res.status}`);
   }
   const doc = (await res.json()) as {
-    fields?: { code_html?: { stringValue?: string } };
+    fields?: {
+      code_html?: { stringValue?: string };
+      name?: { stringValue?: string };
+    };
   };
   const codeHtml = doc?.fields?.code_html?.stringValue ?? '';
-  return codeHtml.trim() ? codeHtml : null;
+  if (!codeHtml.trim()) return null;
+  const rawName = (doc?.fields?.name?.stringValue ?? '').trim();
+  const name = rawName ? rawName.slice(0, 60) : extractTitleFromHtml(codeHtml, slug);
+  PUBLISHED_META_CACHE.set(slug, { name, expiresAt: Date.now() + 60_000 });
+  return { codeHtml, name };
+}
+
+async function fetchPublishedAppName(slug: string): Promise<string> {
+  const cached = PUBLISHED_META_CACHE.get(slug);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.name;
+  }
+  try {
+    const rec = await fetchPublishedAppRecord(slug);
+    if (rec?.name) return rec.name;
+  } catch {
+    // Fallback cleanly to slug-derived title for icon/manifest routes
+  }
+  return slug
+    .split('-')
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ') || 'RAMBU App';
 }
 
 const PORT = Number(process.env.PORT || 3000);
@@ -140,7 +190,7 @@ const SYSTEM_INSTRUCTION = [
   'Include <!DOCTYPE html>, <html>, <head> with <meta charset="UTF-8">, <meta name="viewport" content="width=device-width, initial-scale=1.0">, <meta name="theme-color" content="#09090D">, <link rel="manifest" href="./manifest.json">, <meta name="mobile-web-app-capable" content="yes">, <meta name="apple-mobile-web-app-capable" content="yes">, <link rel="apple-touch-icon" href="./icon-180.png">, <style>, and <body> with semantic HTML and <script>.',
   'Do not include markdown code fences, explanations, or commentary before or after the HTML.',
   'Never call window.alert, window.confirm, or window.prompt; use inline UI feedback, modals, or toast banners inside the generated app instead.',
-  'Build a complete REAL working mobile-first app, not a demo or preview. Follow all 11 pillars:',
+  'Build a complete REAL working mobile-first app, not a demo or preview. Follow all 12 pillars:',
   '1. Frontend: Polished mobile-first responsive screens, working buttons, smooth tab/view navigation, inline SVG icons, accessible labels, and zero placeholder screens.',
   '2. Backend logic: Real client-side validation, state machines, role/ownership checks, error handling, and clean helper functions behind every form and action.',
   '3. Database (Firebase Firestore): RAMBU PRO automatically injects a verified Firebase runtime (window.RAMBU_FIREBASE) configured with the workspace Firebase project and Firestore database. NEVER invent placeholder firebaseConfig keys (like YOUR_API_KEY) and NEVER rely on localStorage-only or fake hardcoded arrays for main app data (posts, messages, items, orders). Read and write records through window.RAMBU_FIREBASE.createItem({ title, body, mediaUrl, meta }), window.RAMBU_FIREBASE.deleteItem(id), window.RAMBU_FIREBASE.getItems(), and listen for live updates via window.addEventListener("rambu:items", (e) => { const items = Array.isArray(e?.detail?.items) ? e.detail.items : []; }). Each Firestore item has { id, user_id, author_name, title, body, media_url, meta_json, created_at }. When a user is a guest (signed out), window.RAMBU_FIREBASE automatically supports creating, editing, deleting, and viewing items locally so the app works immediately without sign-in.',
@@ -152,7 +202,8 @@ const SYSTEM_INSTRUCTION = [
   '8. Security rules: Scope Firestore and Storage reads/writes to authenticated users and owner IDs (e.g., userId / authorId / ownerId === auth.currentUser.uid), never allow unauthenticated mutations, and never expose private secrets in client code.',
   '9. Realtime sync & Live WebRTC: Use Firestore onSnapshot listeners for feeds, chat, orders, and notifications so updates appear live without refreshing, and cleanly unsubscribe listeners on sign-out or view teardown. For any social or live-streaming app, wire real WebRTC camera streaming via window.RAMBU_WEBRTC (startHostLive, joinLive, listActiveLives, toggleMute, toggleCamera, endHostLive, leaveLive, reconnectLive) using Firestore lives/{liveId}/viewers/{viewerId} signaling and Google STUN servers; include a 16:9 <video playsinline autoplay controls> player with Mute, Camera Off, End Live (host), and Reconnect/Leave (viewer) buttons plus an autoplay unmute overlay, and NEVER use fake sample video when a host is live.',
   '10. Payments: If the app involves shopping, bookings, wallets, or subscriptions, provide clean checkout flows ready for mobile money (e.g., M-Pesa / MTN MoMo / Flutterwave) and card (e.g., Stripe) via a configurable payment endpoint hook—never fake completed real-money charges.',
-  '11. APK ready (PWA + Capacitor): Support Android installability via beforeinstallprompt install button, splash-ready dark background styling, safe service worker registration (if "serviceWorker" in navigator and https/localhost, register ./sw.js with catch), and offline notice handling.',
+  '11. Installable PWA (All apps): RAMBU PRO automatically injects per-app icons, manifest, service worker, and an Install App button (window.RAMBU_PWA: promptInstall(), showGuide(), isInstalled(), canInstall()). Keep relative manifest/icon/theme-color tags in <head>, splash-ready dark styling, and if you add an in-app install button inside Settings/Header, wire it to window.RAMBU_PWA.promptInstall().',
+  '12. GPS Location (On-Demand Only): RAMBU PRO injects window.RAMBU_GPS (requestLocation(), getCurrentLocation(), watchLocation(), stopWatch(), getLastLocation(), openLocationModal(), formatCoords()). NEVER ask for location permission automatically on page load! Only call window.RAMBU_GPS.requestLocation() when the user taps a location button or performs a feature that needs GPS (delivery, nearby, maps, weather, tracking, etc.). Display the current location clearly when granted, and if the user denies permission or GPS fails, show a friendly message and keep the entire app working smoothly.',
   'Every button must perform a real action. Do not invent fake users, fake posts, fake balances, or fake live data; show honest empty states when signed out or before a user creates records.',
 ].join('\n');
 
@@ -769,6 +820,79 @@ async function startServer() {
     }
   });
 
+  app.get('/p/:slug/manifest.json', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).json({ error: 'Invalid app link.' });
+      return;
+    }
+    const appName = await fetchPublishedAppName(slug);
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(JSON.stringify(buildPublishedAppManifest(appName, slug), null, 2));
+  });
+
+  app.get('/p/:slug/sw.js', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const appName = await fetchPublishedAppName(slug);
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', `/p/${slug}`);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(buildPublishedAppServiceWorker(slug, appName));
+  });
+
+  app.get('/p/:slug/icon.svg', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const appName = await fetchPublishedAppName(slug);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(generateAppIconSvg(appName, { size: 512, maskable: false }));
+  });
+
+  const PUBLISHED_ICON_SPECS: Record<string, { size: number; maskable: boolean }> = {
+    'icon-180.png': { size: 180, maskable: false },
+    'icon-192.png': { size: 192, maskable: false },
+    'icon-512.png': { size: 512, maskable: false },
+    'icon-maskable-192.png': { size: 192, maskable: true },
+    'icon-maskable-512.png': { size: 512, maskable: true },
+  };
+
+  app.get('/p/:slug/:iconName', async (req: Request, res: Response, next) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    const iconName = String(req.params?.iconName ?? '').trim();
+    const spec = PUBLISHED_ICON_SPECS[iconName];
+    if (!spec) {
+      next();
+      return;
+    }
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    try {
+      const appName = await fetchPublishedAppName(slug);
+      const png = generateAppIconPng(appName, spec.size, spec.maskable);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(png);
+    } catch (err) {
+      console.error('[RAMBU PRO /p/:slug/icon] Failed to generate PNG icon:', err);
+      res.status(500).type('text/plain').send('Icon generation failed');
+    }
+  });
+
   app.get('/p/:slug', async (req: Request, res: Response) => {
     const slug = String(req.params?.slug ?? '').trim();
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -785,8 +909,8 @@ async function startServer() {
     }
 
     try {
-      const rawHtml = await fetchPublishedAppHtml(slug);
-      if (!rawHtml) {
+      const record = await fetchPublishedAppRecord(slug);
+      if (!record?.codeHtml) {
         res
           .status(404)
           .send(
@@ -796,8 +920,10 @@ async function startServer() {
           );
         return;
       }
-      const upgradedHtml = upgradeOlderPublishedWebRtc(rawHtml, slug);
-      res.status(200).send(prepareStandalonePublishedHtml(upgradedHtml));
+      const upgradedHtml = upgradeOlderPublishedWebRtc(record.codeHtml, slug);
+      res
+        .status(200)
+        .send(prepareStandalonePublishedHtml(upgradedHtml, { slug, appName: record.name }));
     } catch (err) {
       console.error('[RAMBU PRO /p/:slug] Failed to load published app:', err);
       res

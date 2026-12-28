@@ -2,6 +2,11 @@ import JSZip from 'jszip';
 import type { ProjectRecord } from '../types';
 import type { FirebaseClientConfigSummary } from './projectStatus';
 import { generateSlug } from './slug';
+import {
+  extractAppInitials,
+  injectPwaAndGpsRuntime,
+  pickAppAccentColor,
+} from './appPwaRuntime';
 
 export function buildShortName(name: string): string {
   const clean = (name || 'RambuApp').replace(/\s+/g, ' ').trim();
@@ -46,6 +51,12 @@ export function buildPwaManifest(projectName: string, slug: string): Record<stri
         purpose: 'any',
       },
       {
+        src: './icon-maskable-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
+      {
         src: './icon-maskable-512.png',
         sizes: '512x512',
         type: 'image/png',
@@ -65,6 +76,7 @@ const APP_SHELL = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  './icon-maskable-192.png',
   './icon-maskable-512.png',
   './splash.svg'
 ];
@@ -371,56 +383,7 @@ Package ID: \`${toAppId(slug)}\`
  * registration into a standalone HTML document. Idempotent if already present.
  */
 export function enhanceHtmlForPwa(rawHtml: string, projectName: string): string {
-  let html = (rawHtml || '').trim();
-  const safeName = projectName
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
-  const headTags: string[] = [];
-  if (!/rel=["']manifest["']/i.test(html)) {
-    headTags.push('<link rel="manifest" href="./manifest.json" />');
-  }
-  if (!/name=["']theme-color["']/i.test(html)) {
-    headTags.push('<meta name="theme-color" content="#09090D" />');
-  }
-  if (!/name=["']mobile-web-app-capable["']/i.test(html)) {
-    headTags.push('<meta name="mobile-web-app-capable" content="yes" />');
-  }
-  if (!/name=["']apple-mobile-web-app-capable["']/i.test(html)) {
-    headTags.push('<meta name="apple-mobile-web-app-capable" content="yes" />');
-  }
-  if (!/name=["']apple-mobile-web-app-title["']/i.test(html)) {
-    headTags.push(`<meta name="apple-mobile-web-app-title" content="${safeName}" />`);
-  }
-  if (!/rel=["']icon["']/i.test(html)) {
-    headTags.push('<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />');
-  }
-  if (!/rel=["']apple-touch-icon["']/i.test(html)) {
-    headTags.push('<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />');
-  }
-
-  if (headTags.length > 0 && /<\/head>/i.test(html)) {
-    html = html.replace(/<\/head>/i, `  ${headTags.join('\n  ')}\n</head>`);
-  }
-
-  if (!/serviceWorker\.register/i.test(html)) {
-    const swSnippet = `<script>
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
-    });
-  }
-</script>`;
-    if (/<\/body>/i.test(html)) {
-      html = html.replace(/<\/body>/i, `${swSnippet}\n</body>`);
-    } else {
-      html = `${html}\n${swSnippet}`;
-    }
-  }
-
-  return html;
+  return injectPwaAndGpsRuntime(rawHtml, { appName: projectName });
 }
 
 async function renderPngIcon(
@@ -436,32 +399,34 @@ async function renderPngIcon(
     throw new Error('Could not generate app icon.');
   }
 
+  const palette = pickAppAccentColor(projectName);
+
   // Deep matte black background
-  ctx.fillStyle = '#09090D';
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle purple glow
+  // Deterministic per-app accent glow
   const grad = ctx.createRadialGradient(
     size * 0.5,
-    size * 0.42,
+    size * 0.4,
     size * 0.05,
     size * 0.5,
     size * 0.5,
-    size * 0.55
+    size * 0.58
   );
-  grad.addColorStop(0, 'rgba(124, 58, 237, 0.45)');
+  grad.addColorStop(0, `rgba(${palette.rgb[0]}, ${palette.rgb[1]}, ${palette.rgb[2]}, 0.5)`);
   grad.addColorStop(1, 'rgba(9, 9, 13, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  // Safe zone margin: maskable icons keep logo inside inner 70%
-  const badgeRatio = maskable ? 0.56 : 0.72;
+  // Safe zone margin: maskable icons keep badge inside inner safe circle
+  const badgeRatio = maskable ? 0.58 : 0.74;
   const badgeSize = size * badgeRatio;
   const offset = (size - badgeSize) / 2;
   const radius = badgeSize * 0.24;
 
-  ctx.fillStyle = '#181228';
-  ctx.strokeStyle = '#7C3AED';
+  ctx.fillStyle = palette.surface;
+  ctx.strokeStyle = palette.accent;
   ctx.lineWidth = Math.max(2, size * 0.018);
   ctx.beginPath();
   ctx.moveTo(offset + radius, offset);
@@ -482,15 +447,9 @@ async function renderPngIcon(
   ctx.fill();
   ctx.stroke();
 
-  const initials =
-    (projectName || 'RP')
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() || '')
-      .join('') || 'RP';
+  const initials = extractAppInitials(projectName);
 
-  ctx.fillStyle = '#FACC15';
+  ctx.fillStyle = palette.text;
   ctx.font = `800 ${Math.round(badgeSize * 0.42)}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -525,15 +484,17 @@ export async function downloadApkReadyPwaZip(
   zip.file('firebase.json', JSON.stringify(buildFirebaseJson(), null, 2));
   zip.file('README-APK.md', buildApkReadme(project.name, slug, firebaseConfig));
 
-  const [icon180, icon192, icon512, maskable512] = await Promise.all([
+  const [icon180, icon192, icon512, maskable192, maskable512] = await Promise.all([
     renderPngIcon(project.name, 180, false),
     renderPngIcon(project.name, 192, false),
     renderPngIcon(project.name, 512, false),
+    renderPngIcon(project.name, 192, true),
     renderPngIcon(project.name, 512, true),
   ]);
   zip.file('icon-180.png', icon180);
   zip.file('icon-192.png', icon192);
   zip.file('icon-512.png', icon512);
+  zip.file('icon-maskable-192.png', maskable192);
   zip.file('icon-maskable-512.png', maskable512);
 
   const blob = await zip.generateAsync({ type: 'blob' });
