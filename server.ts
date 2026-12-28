@@ -177,8 +177,16 @@ async function fetchPublishedAppName(slug: string): Promise<string> {
     .join(' ') || 'RAMBU App';
 }
 
-const PORT = Number(process.env.PORT || 3000);
-const IS_PROD = process.env.NODE_ENV === 'production';
+const rawPort = Number(process.env.PORT);
+const PORT = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 3000;
+const DIST_DIR = path.resolve(__dirname, 'dist');
+const DIST_INDEX_PATH = path.resolve(DIST_DIR, 'index.html');
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.K_SERVICE) ||
+  Boolean(process.env.CLOUD_RUN_JOB) ||
+  process.env.npm_lifecycle_event === 'start' ||
+  (process.env.npm_lifecycle_event !== 'dev' && fs.existsSync(DIST_INDEX_PATH));
 
 const ALLOWED_MODELS = new Set([
   'gemini-2.5-pro',
@@ -211,7 +219,7 @@ const SYSTEM_INSTRUCTION = [
   '2. Backend logic: Real client-side validation, state machines, role/ownership checks, error handling, and clean helper functions behind every form and action.',
   '3. Database (Firebase Firestore): RAMBU PRO automatically injects a verified Firebase runtime (window.RAMBU_FIREBASE) configured with the workspace Firebase project and Firestore database. NEVER invent placeholder firebaseConfig keys (like YOUR_API_KEY) and NEVER rely on localStorage-only or fake hardcoded arrays for main app data (posts, messages, items, orders). Read and write records through window.RAMBU_FIREBASE.createItem({ title, body, mediaUrl, meta }), window.RAMBU_FIREBASE.deleteItem(id), window.RAMBU_FIREBASE.getItems(), and listen for live updates via window.addEventListener("rambu:items", (e) => { const items = Array.isArray(e?.detail?.items) ? e.detail.items : []; }). Each Firestore item has { id, user_id, author_name, title, body, media_url, meta_json, created_at }. When a user is a guest (signed out), window.RAMBU_FIREBASE automatically supports creating, editing, deleting, and viewing items locally so the app works immediately without sign-in.',
   '4. Guest-first & Optional Authentication: EVERY generated app MUST work immediately for guests WITHOUT requiring sign-in! Sign-in is strictly optional (e.g., an optional button inside Profile or Settings, never a blocking gate, popup on load, or empty-state lock). Connect optional Sign In / Sign Out buttons to window.RAMBU_FIREBASE.openModal("auth"), window.RAMBU_FIREBASE.signInWithGoogle(), window.RAMBU_FIREBASE.signInWithEmail(email, pass), window.RAMBU_FIREBASE.signUpWithEmail(email, pass, name), and window.RAMBU_FIREBASE.signOut(). Listen to window.addEventListener("rambu:auth", (e) => { const user = e?.detail?.user || null; }). Always guard every string .split() like (value || "").split(...) and provide safe defaults for displayName, photoURL, email, uid, title, category, and mediaUrl.',
-  '4b. ZERO Developer / Admin Panels: NEVER render "Firebase Cloud", "Account", "Messages", "APIs", "Pay", "Publish", "preview frame", "Google Sign-In blocked", or floating debug/cloud buttons or tabs inside generated apps! Hide all developer/admin tooling from end users — only build clean consumer app screens that match the user prompt.',
+  '4b. ZERO Developer / Admin Panels: NEVER render "Firebase", "Firebase Cloud", "Account", "Messages", "APIs", "Pay", "Publish", "Admin", "Intl & Security", "preview frame", "Google Sign-In blocked", or floating debug/cloud buttons or tabs inside generated apps! Hide all developer/admin tooling from end users — only build clean consumer app screens that match the user prompt.',
   '5. Storage (Firebase Storage): When the app supports photos, avatars, or files, wire real uploadBytesResumable + getDownloadURL with upload progress and file size/type validation under users/{uid}/ paths.',
   '6. API integration: Connect real public APIs (or server proxy endpoints when needed) with loading states, real error messages, and Retry buttons. When fetching external data (e.g., live sports scores, weather, feeds), NEVER invent fake fallback matches, scores, posts, or placeholder data.',
   '7. Hosting ready: Keep all asset paths relative (./manifest.json, ./sw.js, ./icon-192.png) so the HTML runs identically when published online at /p/:slug, on Firebase Hosting, or wrapped inside Capacitor.',
@@ -1147,23 +1155,35 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
+  } else if (fs.existsSync(DIST_DIR)) {
+    app.use(express.static(DIST_DIR));
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      if (fs.existsSync(DIST_INDEX_PATH)) {
+        res.sendFile(DIST_INDEX_PATH);
+        return;
+      }
+      res.status(503).type('text/plain').send('Build output missing. Run npm run build.');
+    });
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    const indexPath = path.resolve(distDir, 'index.html');
-    if (fs.existsSync(distDir)) {
-      app.use(express.static(distDir));
-      app.get('*', (req: Request, res: Response) => {
-        if (req.path.startsWith('/api/')) {
-          res.status(404).json({ error: 'API route not found' });
-          return;
-        }
-        res.sendFile(indexPath);
-      });
-    }
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      res.status(503).type('text/plain').send('Build output missing. Run npm run build.');
+    });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`RAMBU PRO server listening on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`RAMBU PRO server listening on http://0.0.0.0:${PORT} (prod=${IS_PROD})`);
+  });
+  server.on('error', (err) => {
+    console.error('[RAMBU PRO] HTTP server error:', err);
+    process.exit(1);
   });
 }
 

@@ -40,6 +40,7 @@ test('IMEI analyzer enforces 15 digits, Luhn check digit, and honest blacklist s
   assert.equal(ok.luhnPassed, true);
   assert.equal(ok.tac, '49015420');
   assert.equal(ok.blacklistStatus, 'unavailable_no_provider');
+  assert.equal(ok.note, 'Add IMEI API key in Super Admin for exact model and blacklist.');
 
   const bad = analyzeImei('490154203237519');
   assert.equal(bad.validFormat, true);
@@ -49,12 +50,14 @@ test('IMEI analyzer enforces 15 digits, Luhn check digit, and honest blacklist s
   assert.equal(short.validFormat, false);
 });
 
-test('PSN / PlayStation serial validator recognizes PS5, PS4, PS3, handhelds, and online IDs', () => {
-  assert.equal(analyzePsnIdentifier('CFI-1215A').kind, 'ps5_console');
-  assert.equal(analyzePsnIdentifier('CUH-2216A').kind, 'ps4_console');
-  assert.equal(analyzePsnIdentifier('CECH-4001B').kind, 'ps3_console');
-  assert.equal(analyzePsnIdentifier('PCH-2001').kind, 'psp_vita');
-  assert.equal(analyzePsnIdentifier('Gamer_Tag99').kind, 'psn_online_id');
+test('Phone PSN Checker validates phone Product Serial Numbers and rejects fake patterns', () => {
+  assert.equal(analyzePsnIdentifier('R58N123ABCD').kind, 'samsung_phone');
+  assert.equal(analyzePsnIdentifier('F2LZN1ABMD6T').kind, 'apple_phone');
+  assert.equal(analyzePsnIdentifier('XM49281736AB').kind, 'xiaomi_redmi');
+  assert.equal(analyzePsnIdentifier('TEC24A91K882').kind, 'tecno_infinix');
+  assert.equal(analyzePsnIdentifier('OP19X88A4412').kind, 'oppo_vivo_oneplus');
+  assert.equal(analyzePsnIdentifier('1234567890').kind, 'suspicious');
+  assert.equal(analyzePsnIdentifier('AAAAAAA123').valid, false);
   assert.equal(analyzePsnIdentifier('!!').valid, false);
 });
 

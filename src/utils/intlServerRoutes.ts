@@ -701,9 +701,14 @@ export function registerIntlRoutes(
     res.status(201).json({ ok: true, id, status: 'pending' });
   });
 
-  // Privacy-safe analytics beacon (zero raw IP stored!)
+  // Privacy-safe analytics beacon (zero raw IP stored! Only counts real published /p/:slug visits)
   app.post('/api/intl/analytics/ping', (req: Request, res: Response) => {
     const body = req.body as { appSlug?: unknown; sessionId?: unknown; path?: unknown };
+    const pathClean = String(body?.path ?? '').slice(0, 120);
+    if (!/^\/p\/[a-z0-9-]+/i.test(pathClean)) {
+      res.status(200).json({ ok: true, skipped: 'not_published' });
+      return;
+    }
     const appSlug = String(body?.appSlug ?? 'app').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'app';
     const sessionRaw = String(body?.sessionId ?? '').trim().slice(0, 80);
     const sessionSeed = sessionRaw || `${req.headers['user-agent'] || ''}:${Math.floor(Date.now() / 60000)}`;
@@ -714,7 +719,6 @@ export function registerIntlRoutes(
       .slice(0, 24);
     const geo = resolveGeoFromHeaders(req);
     const dev = normalizeAnalyticsDevice(String(req.headers['user-agent'] ?? ''));
-    const pathClean = String(body?.path ?? '/').slice(0, 120);
     const now = Date.now();
 
     const prev = ANALYTICS_SESSIONS.get(sessionHash);

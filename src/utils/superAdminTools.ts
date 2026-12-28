@@ -12,9 +12,17 @@ export interface ImeiAnalysis {
 
 export interface PsnAnalysis {
   valid: boolean;
-  kind: 'ps5_console' | 'ps4_console' | 'ps3_console' | 'psp_vita' | 'psn_online_id' | 'unknown';
+  kind:
+    | 'apple_phone'
+    | 'samsung_phone'
+    | 'xiaomi_redmi'
+    | 'tecno_infinix'
+    | 'oppo_vivo_oneplus'
+    | 'other_phone'
+    | 'suspicious'
+    | 'unknown';
   normalized: string;
-  regionHint: string;
+  brandHint: string;
   externalStatus: 'unavailable_no_provider' | 'verified' | 'flagged' | 'unknown';
   note: string;
 }
@@ -163,82 +171,109 @@ export function analyzeImei(raw: string): ImeiAnalysis {
     manufacturerHint: lookupTacHint(tac),
     blacklistStatus: 'unavailable_no_provider',
     note: luhnPassed
-      ? 'Valid 15-digit IMEI check digit (Luhn passed). Connect IMEI_CHECK_API_URL + IMEI_CHECK_API_KEY in server env for live GSMA stolen/blacklist lookups.'
+      ? 'Add IMEI API key in Super Admin for exact model and blacklist.'
       : 'IMEI check digit FAILED Luhn verification — this number may be mistyped or altered.',
   };
 }
 
 export function analyzePsnIdentifier(raw: string): PsnAnalysis {
-  const normalized = String(raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
-  if (!normalized || normalized.length < 3 || normalized.length > 32) {
+  const normalized = String(raw ?? '').trim().toUpperCase().replace(/[\s-]+/g, '');
+  if (!normalized || normalized.length < 6 || normalized.length > 24 || !/^[A-Z0-9]+$/.test(normalized)) {
     return {
       valid: false,
       kind: 'unknown',
       normalized,
-      regionHint: 'Unknown',
+      brandHint: 'Invalid format',
       externalStatus: 'unknown',
-      note: 'Enter a PlayStation console serial (e.g. CFI-1215A / S01-...) or PSN Online ID (3-16 chars).',
+      note: 'Enter a phone Product Serial Number (PSN), usually 8–20 letters and digits (Settings > About Phone > Serial Number).',
     };
   }
 
-  // PlayStation 5 model/serial patterns
-  if (/^(CFI|CF1|CF2)[-\s]?[0-9A-Z]{4,14}$/.test(normalized) || /^S01[-]?[0-9A-Z]{6,14}$/.test(normalized)) {
+  // Flag obvious fake/repeating/sequential serial numbers
+  if (
+    /(.)\1{4,}/.test(normalized) ||
+    /(012345|123456|234567|345678|456789|ABCDEF|987654)/.test(normalized) ||
+    /^(TEST|DEMO|FAKE|SAMPLE|0000|XXXX)/.test(normalized)
+  ) {
     return {
-      valid: true,
-      kind: 'ps5_console',
+      valid: false,
+      kind: 'suspicious',
       normalized,
-      regionHint: normalized.includes('15') || normalized.includes('01') ? 'North America / Global' : normalized.includes('16') || normalized.includes('02') ? 'Europe / EMEA' : 'Sony Region Code',
-      externalStatus: 'unavailable_no_provider',
-      note: 'Valid PlayStation 5 serial/model format. Connect PSN_CHECK_API_URL + PSN_CHECK_API_KEY for live warranty/lock lookup.',
+      brandHint: 'Suspicious / placeholder serial',
+      externalStatus: 'flagged',
+      note: 'Warning: this Phone PSN contains a repeating, sequential, or placeholder pattern.',
     };
   }
 
-  // PlayStation 4 model/serial patterns
-  if (/^CUH[-\s]?[0-9A-Z]{4,14}$/.test(normalized) || /^M[A-Z0-9]{10,16}$/.test(normalized)) {
+  // Samsung Galaxy / Android phone serials (commonly 11 chars starting with R5, R3, R2, R8, RF, RZ, CE)
+  if (/^(R[0-9A-Z]{2}|RF[0-9A-Z]|RZ[0-9A-Z]|CE[0-9A-Z])[0-9A-Z]{7,10}$/.test(normalized)) {
     return {
       valid: true,
-      kind: 'ps4_console',
+      kind: 'samsung_phone',
       normalized,
-      regionHint: normalized.includes('15') ? 'North America' : normalized.includes('16') ? 'Europe / EMEA' : 'Sony Region Code',
+      brandHint: 'Samsung Galaxy / Android phone',
       externalStatus: 'unavailable_no_provider',
-      note: 'Valid PlayStation 4 serial/model format.',
+      note: 'Valid Phone PSN format (Samsung-style 11-char serial). Add a provider API key for live warranty/lock lookup.',
     };
   }
 
-  // PlayStation 3
-  if (/^CECH[-\s]?[0-9A-Z]{4,12}$/.test(normalized)) {
+  // Apple iPhone serials (legacy 12-char or randomized 10-char alphanumeric)
+  if (/^(C|D|F|G|H|J|K|L|M|N|Q|V)[0-9A-Z]{9,11}$/.test(normalized) && (normalized.length === 10 || normalized.length === 12)) {
     return {
       valid: true,
-      kind: 'ps3_console',
+      kind: 'apple_phone',
       normalized,
-      regionHint: 'Sony PS3 Series',
+      brandHint: 'Apple iPhone (possible 10/12-char PSN)',
       externalStatus: 'unavailable_no_provider',
-      note: 'Valid PlayStation 3 serial/model format.',
+      note: 'Valid Phone PSN format (iPhone-style serial). Verify exact model and warranty with Apple Check Coverage or provider API.',
     };
   }
 
-  // PSP / PS Vita
-  if (/^(PCH|PSP)[-\s]?[0-9A-Z]{4,12}$/.test(normalized)) {
+  // Xiaomi / Redmi / POCO serials (often 12–16 alphanumeric or digits+letters)
+  if (/^(XM|MI|[0-9]{5})[0-9A-Z]{6,14}$/.test(normalized)) {
     return {
       valid: true,
-      kind: 'psp_vita',
+      kind: 'xiaomi_redmi',
       normalized,
-      regionHint: 'Sony Handheld Series',
+      brandHint: 'Xiaomi / Redmi / POCO phone',
       externalStatus: 'unavailable_no_provider',
-      note: 'Valid PSP / PS Vita serial/model format.',
+      note: 'Valid Phone PSN format (Xiaomi/Redmi-style serial).',
     };
   }
 
-  // PSN Online ID (3-16 chars, starts with letter, letters/numbers/-/_)
-  const rawLower = String(raw ?? '').trim();
-  if (/^[A-Za-z][A-Za-z0-9_-]{2,15}$/.test(rawLower)) {
+  // Tecno / Infinix / itel (Transsion phone serials, often 11–18 alphanumeric starting with A/B/C/T/X/0)
+  if (/^(TEC|INF|ITL|TX|AX|0[4-9][0-9])[0-9A-Z]{8,15}$/.test(normalized)) {
     return {
       valid: true,
-      kind: 'psn_online_id',
-      normalized: rawLower,
-      regionHint: 'PlayStation Network Online ID',
+      kind: 'tecno_infinix',
+      normalized,
+      brandHint: 'Tecno / Infinix / itel phone',
       externalStatus: 'unavailable_no_provider',
-      note: 'Valid PSN Online ID format. No unauthorized account lookup is performed.',
+      note: 'Valid Phone PSN format (Tecno/Infinix/itel-style serial).',
+    };
+  }
+
+  // Oppo / Vivo / OnePlus / Realme phone serials (commonly 12–18 chars)
+  if (/^(OP|VP|RM|1P|A[0-9A-Z]{2}|8[0-9]{2})[0-9A-Z]{8,15}$/.test(normalized)) {
+    return {
+      valid: true,
+      kind: 'oppo_vivo_oneplus',
+      normalized,
+      brandHint: 'Oppo / Vivo / OnePlus / Realme phone',
+      externalStatus: 'unavailable_no_provider',
+      note: 'Valid Phone PSN format (Oppo/Vivo/OnePlus/Realme-style serial).',
+    };
+  }
+
+  // General Android phone Product Serial Number (8–20 alphanumeric with both letters/digits or long digit sequence)
+  if (normalized.length >= 8 && normalized.length <= 20) {
+    return {
+      valid: true,
+      kind: 'other_phone',
+      normalized,
+      brandHint: 'Phone Product Serial Number (generic Android / OEM)',
+      externalStatus: 'unavailable_no_provider',
+      note: 'Valid Phone PSN format. Connect a phone serial API provider for live manufacturer warranty verification.',
     };
   }
 
@@ -246,9 +281,9 @@ export function analyzePsnIdentifier(raw: string): PsnAnalysis {
     valid: false,
     kind: 'unknown',
     normalized,
-    regionHint: 'Unrecognized',
+    brandHint: 'Unrecognized phone serial',
     externalStatus: 'unknown',
-    note: 'Did not match a standard Sony PlayStation serial number or PSN Online ID format.',
+    note: 'Did not match a standard phone Product Serial Number format (usually 8–20 letters/digits).',
   };
 }
 
@@ -481,9 +516,9 @@ export const LEGAL_RECOVERY_GUIDES: RecoveryGuideItem[] = [
     summary: 'Official steps for hijacked messaging and social media accounts.',
     steps: [
       'WhatsApp: re-register your phone number immediately, enable Two-Step Verification PIN, and email support if stolen.',
-      'TikTok: report unauthorized access in Settings → Security or via TikTok Feedback Form.',
+      'TikTok: report unauthorized access in Settings > Security or via TikTok Feedback Form.',
       'X (Twitter): use the official Compromised Account password reset and revoke connected OAuth apps.',
-      'Telegram: open Settings → Devices → Terminate all other sessions and set a Cloud Password (2FA).',
+      'Telegram: open Settings > Devices > Terminate all other sessions and set a Cloud Password (2FA).',
     ],
     officialLinks: [
       { label: 'WhatsApp Stolen Account Help', url: 'https://faq.whatsapp.com/1131652977717250' },

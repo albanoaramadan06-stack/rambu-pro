@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Copy,
   ExternalLink,
   Eye,
   KeyRound,
@@ -12,11 +13,13 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Ticket,
   Trash2,
   Unlock,
   Wifi,
 } from 'lucide-react';
-import type { UserProfile } from '../types';
+import type { ProCodeRecord, UserProfile } from '../types';
+import { adminGenerateProCode, adminListProCodes } from '../lib/billing';
 import {
   BANKNOTE_ASPECT_RATIOS,
   classifyNetworkSignal,
@@ -35,6 +38,7 @@ interface SuperAdminVaultPanelProps {
 
 type VaultTab =
   | 'intl'
+  | 'pro_codes'
   | 'imei_psn'
   | 'product'
   | 'banknote'
@@ -104,12 +108,26 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
   const [tab, setTab] = useState<VaultTab>('intl');
   const [keyStatus, setKeyStatus] = useState<VaultKeyStatus | null>(null);
 
-  // IMEI & PSN state
+  // IMEI & Phone PSN state
   const [imeiInput, setImeiInput] = useState('');
   const [imeiResult, setImeiResult] = useState<ImeiAnalysis | null>(null);
+  const [imeiApiConfig, setImeiApiConfig] = useState<{
+    configured: boolean;
+    source: 'env' | 'vault' | 'none';
+    apiUrl: string;
+    hasApiKey: boolean;
+  }>({ configured: false, source: 'none', apiUrl: '', hasApiKey: false });
+  const [imeiApiUrlInput, setImeiApiUrlInput] = useState('');
+  const [imeiApiKeyInput, setImeiApiKeyInput] = useState('');
   const [psnInput, setPsnInput] = useState('');
   const [psnResult, setPsnResult] = useState<PsnAnalysis | null>(null);
   const [toolBusy, setToolBusy] = useState(false);
+
+  // PIN-protected Pro Codes state
+  const [proCodes, setProCodes] = useState<ProCodeRecord[]>([]);
+  const [codeDuration, setCodeDuration] = useState<7 | 30 | 365>(30);
+  const [generatingCode, setGeneratingCode] = useState(false);
+  const [lastGeneratedCode, setLastGeneratedCode] = useState<ProCodeRecord | null>(null);
 
   // Product Serial state
   const [productInput, setProductInput] = useState('');
@@ -224,15 +242,32 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
   const loadVaultData = useCallback(async () => {
     if (!vaultToken) return;
     try {
-      const [ksRes, regRes, gdRes, secRes, logRes, wifiRes] = await Promise.all([
+      const [ksRes, imeiCfgRes, regRes, gdRes, secRes, logRes, wifiRes, codesList] = await Promise.all([
         vaultFetch('/api/super-admin/keys-status'),
+        vaultFetch('/api/super-admin/tools/imei/config'),
         vaultFetch('/api/super-admin/tools/product/registry'),
         vaultFetch('/api/super-admin/recovery-guides'),
         vaultFetch('/api/super-admin/security/events'),
         vaultFetch('/api/super-admin/check-logs'),
         vaultFetch('/api/super-admin/wifi/list'),
+        adminListProCodes().catch(() => [] as ProCodeRecord[]),
       ]);
       if (ksRes.ok) setKeyStatus((await ksRes.json()) as VaultKeyStatus);
+      if (imeiCfgRes.ok) {
+        const ic = (await imeiCfgRes.json()) as {
+          configured?: boolean;
+          source?: 'env' | 'vault' | 'none';
+          apiUrl?: string;
+          hasApiKey?: boolean;
+        };
+        setImeiApiConfig({
+          configured: Boolean(ic.configured),
+          source: ic.source ?? 'none',
+          apiUrl: ic.apiUrl ?? '',
+          hasApiKey: Boolean(ic.hasApiKey),
+        });
+        if (ic.apiUrl && !imeiApiUrlInput) setImeiApiUrlInput(ic.apiUrl);
+      }
       if (regRes.ok) setRegistry(((await regRes.json()) as { items?: RegistryItem[] }).items ?? []);
       if (gdRes.ok) setGuides(((await gdRes.json()) as { guides?: RecoveryGuideItem[] }).guides ?? []);
       if (secRes.ok) {
@@ -245,10 +280,11 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
       }
       if (logRes.ok) setCheckLogs(((await logRes.json()) as { logs?: ToolCheckLog[] }).logs ?? []);
       if (wifiRes.ok) setWifiItems(((await wifiRes.json()) as { items?: WifiSummary[] }).items ?? []);
+      setProCodes(codesList);
     } catch {
       // Quietly handle transient errors
     }
-  }, [vaultToken, vaultFetch]);
+  }, [vaultToken, vaultFetch, imeiApiUrlInput]);
 
   useEffect(() => {
     if (vaultToken) void loadVaultData();
@@ -389,6 +425,51 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
     }
   };
 
+  const handleSaveImeiConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setToolBusy(true);
+    try {
+      const res = await vaultFetch('/api/super-admin/tools/imei/config', {
+        method: 'POST',
+        body: JSON.stringify({ apiUrl: imeiApiUrlInput.trim(), apiKey: imeiApiKeyInput.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        configured?: boolean;
+        source?: 'env' | 'vault' | 'none';
+        apiUrl?: string;
+      };
+      if (!res.ok) {
+        onToast(data.error || 'Could not save IMEI API settings.', 'error');
+        return;
+      }
+      setImeiApiKeyInput('');
+      setImeiApiConfig({
+        configured: Boolean(data.configured),
+        source: data.source ?? 'vault',
+        apiUrl: data.apiUrl ?? imeiApiUrlInput.trim(),
+        hasApiKey: true,
+      });
+      onToast('IMEI API key encrypted and saved in Super Admin.', 'success');
+      void loadVaultData();
+    } finally {
+      setToolBusy(false);
+    }
+  };
+
+  const handleClearImeiConfig = async () => {
+    setToolBusy(true);
+    try {
+      await vaultFetch('/api/super-admin/tools/imei/config', { method: 'DELETE' });
+      setImeiApiKeyInput('');
+      setImeiApiUrlInput('');
+      onToast('Saved IMEI API key removed.', 'info');
+      void loadVaultData();
+    } finally {
+      setToolBusy(false);
+    }
+  };
+
   const handleCheckPsn = async (e: React.FormEvent) => {
     e.preventDefault();
     setToolBusy(true);
@@ -399,13 +480,38 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
       });
       const data = (await res.json()) as { result?: PsnAnalysis; error?: string };
       if (!res.ok || !data.result) {
-        onToast(data.error || 'PSN check failed.', 'error');
+        onToast(data.error || 'Phone PSN check failed.', 'error');
         return;
       }
       setPsnResult(data.result);
       void loadVaultData();
     } finally {
       setToolBusy(false);
+    }
+  };
+
+  const handleGenerateProCode = async () => {
+    setGeneratingCode(true);
+    try {
+      const res = await adminGenerateProCode(profile.id, codeDuration);
+      if (res.error || !res.code) {
+        onToast(res.error || 'Could not generate Pro code.', 'error');
+        return;
+      }
+      setLastGeneratedCode(res.code);
+      setProCodes((prev) => [res.code!, ...prev]);
+      onToast(`Generated ${codeDuration}-day one-time Pro code.`, 'success');
+    } finally {
+      setGeneratingCode(false);
+    }
+  };
+
+  const handleCopyText = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      onToast(`Copied: ${val}`, 'info');
+    } catch {
+      onToast('Could not copy automatically. Select and copy manually.', 'error');
     }
   };
 
@@ -681,6 +787,7 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
           {(
             [
               ['intl', 'Intl & Roles'],
+              ['pro_codes', `Pro Codes (${proCodes.length})`],
               ['imei_psn', 'IMEI & PSN'],
               ['product', 'Product Serial'],
               ['banknote', 'Banknote Scan'],
@@ -715,64 +822,241 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
 
       {tab === 'intl' && <AdminSecurityPanel profile={profile} onToast={onToast} />}
 
-      {tab === 'imei_psn' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <form onSubmit={handleCheckImei} className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3">
-            <div className="text-xs font-bold text-[#F4F3F8] flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-[#FACC15]" /> IMEI Checker (15-Digit Luhn &amp; TAC)
+      {tab === 'pro_codes' && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3 text-xs">
+            <div className="font-bold text-[#F4F3F8] flex items-center gap-2">
+              <Ticket className="w-4 h-4 text-[#FACC15]" /> Generate One-Time Pro Unlock Code
             </div>
-            <input
-              value={imeiInput}
-              onChange={(e) => setImeiInput(e.target.value)}
-              placeholder="Enter 15-digit IMEI (dial *#06#)"
-              className="w-full min-h-[40px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
-              required
-            />
-            <button
-              type="submit"
-              disabled={toolBusy}
-              className="min-h-[38px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold"
-            >
-              Verify IMEI
-            </button>
-            {imeiResult && (
-              <div className="rounded-lg bg-[#111118] border border-[#262634] p-3 text-xs space-y-1">
-                <div>Format: <strong className={imeiResult.validFormat ? 'text-emerald-400' : 'text-rose-400'}>{imeiResult.validFormat ? 'Valid 15 digits' : 'Invalid'}</strong></div>
-                <div>Luhn Check: <strong className={imeiResult.luhnPassed ? 'text-emerald-400' : 'text-rose-400'}>{imeiResult.luhnPassed ? 'PASSED' : 'FAILED'}</strong></div>
-                <div>TAC / OEM Hint: <span className="text-[#F4F3F8]">{imeiResult.manufacturerHint}</span></div>
-                <div>Blacklist API: <span className="text-[#FACC15]">{imeiResult.blacklistStatus}</span></div>
-                <p className="text-[11px] text-[#78748C] pt-1">{imeiResult.note}</p>
+            <p className="text-[11px] text-[#A6A3B8]">
+              Generate single-use Pro codes for 7, 30, or 365 days. Each code unlocks unlimited generations without watermark and cannot be reused.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {([7, 30, 365] as const).map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => setCodeDuration(days)}
+                  className={`min-h-[36px] px-3.5 rounded-lg border text-xs font-bold ${
+                    codeDuration === days
+                      ? 'bg-[#7C3AED] border-[#7C3AED] text-white'
+                      : 'bg-[#111118] border-[#262634] text-[#A6A3B8] hover:text-[#F4F3F8]'
+                  }`}
+                >
+                  {days} Days
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={generatingCode}
+                onClick={() => void handleGenerateProCode()}
+                className="min-h-[36px] px-4 rounded-lg bg-[#FACC15] hover:bg-[#FDE047] disabled:opacity-50 text-[#09090D] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                {generatingCode && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Generate {codeDuration}-Day Code</span>
+              </button>
+            </div>
+            {lastGeneratedCode && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">
+                    New {lastGeneratedCode.duration_days}-Day Code (Unused)
+                  </div>
+                  <div className="font-mono text-sm font-bold text-[#F4F3F8]">{lastGeneratedCode.code}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText(lastGeneratedCode.code)}
+                  className="min-h-[32px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Copy className="w-3.5 h-3.5" /> Copy
+                </button>
               </div>
             )}
+          </div>
+
+          <div className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="font-bold text-[#F4F3F8]">
+                All Pro Codes — Unused: {proCodes.filter((c) => !c.used).length} · Used: {proCodes.filter((c) => c.used).length}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadVaultData()}
+                className="min-h-[30px] px-2.5 rounded-lg border border-[#262634] text-[11px] text-[#A6A3B8] hover:text-[#F4F3F8] inline-flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" /> Refresh
+              </button>
+            </div>
+            {proCodes.length === 0 ? (
+              <p className="text-[#78748C]">No Pro codes generated yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {proCodes.map((c) => (
+                  <div
+                    key={c.code}
+                    className="rounded-lg border border-[#262634] bg-[#111118] px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-[#F4F3F8] truncate">{c.code}</div>
+                      <div className="text-[11px] text-[#A6A3B8]">
+                        {c.duration_days} days{c.used && c.redeemed_by ? ` · Used by ${c.redeemed_by.slice(0, 8)}...` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!c.used && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyText(c.code)}
+                          aria-label={`Copy ${c.code}`}
+                          className="p-1.5 rounded border border-[#262634] hover:border-[#7C3AED] text-[#A6A3B8] hover:text-[#F4F3F8]"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                          c.used
+                            ? 'border-[#262634] text-[#78748C]'
+                            : 'border-emerald-500/40 text-emerald-400'
+                        }`}
+                      >
+                        {c.used ? 'Used' : 'Unused'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'imei_psn' && (
+        <div className="space-y-4">
+          <form onSubmit={handleSaveImeiConfig} className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[#F4F3F8] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#FACC15]" /> IMEI API Key &amp; URL (Super Admin Only)
+              </div>
+              <span
+                className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
+                  imeiApiConfig.configured
+                    ? 'border-emerald-500/40 text-emerald-400'
+                    : 'border-amber-500/40 text-amber-300'
+                }`}
+              >
+                {imeiApiConfig.configured
+                  ? `Connected (${imeiApiConfig.source === 'env' ? 'Server Env' : 'Saved Key'})`
+                  : 'Not Configured'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#A6A3B8]">
+              Encrypted in server memory and never visible to normal users. Add an HTTPS IMEI lookup API URL and API key for exact phone brand, model, and stolen/blacklist checks.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="url"
+                required
+                value={imeiApiUrlInput}
+                onChange={(e) => setImeiApiUrlInput(e.target.value)}
+                placeholder="https://api.your-imei-provider.com/v1/check"
+                className="min-h-[38px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
+              />
+              <input
+                type="password"
+                required
+                value={imeiApiKeyInput}
+                onChange={(e) => setImeiApiKeyInput(e.target.value)}
+                placeholder={imeiApiConfig.hasApiKey ? 'Enter new API key to replace saved key' : 'Enter IMEI API key'}
+                autoComplete="off"
+                className="min-h-[38px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={toolBusy}
+                className="min-h-[36px] px-4 rounded-lg bg-[#FACC15] hover:bg-[#FDE047] text-[#09090D] text-xs font-bold"
+              >
+                Save IMEI API
+              </button>
+              {imeiApiConfig.source === 'vault' && (
+                <button
+                  type="button"
+                  disabled={toolBusy}
+                  onClick={() => void handleClearImeiConfig()}
+                  className="min-h-[36px] px-3 rounded-lg border border-rose-500/40 text-rose-300 hover:bg-rose-500/10 text-xs font-semibold"
+                >
+                  Clear Saved Key
+                </button>
+              )}
+            </div>
           </form>
 
-          <form onSubmit={handleCheckPsn} className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3">
-            <div className="text-xs font-bold text-[#F4F3F8] flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#FACC15]" /> PSN / PlayStation Serial Checker
-            </div>
-            <input
-              value={psnInput}
-              onChange={(e) => setPsnInput(e.target.value)}
-              placeholder="e.g. CFI-1215A, CUH-2216A, or PSN Online ID"
-              className="w-full min-h-[40px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
-              required
-            />
-            <button
-              type="submit"
-              disabled={toolBusy}
-              className="min-h-[38px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold"
-            >
-              Check PSN / Serial
-            </button>
-            {psnResult && (
-              <div className="rounded-lg bg-[#111118] border border-[#262634] p-3 text-xs space-y-1">
-                <div>Status: <strong className={psnResult.valid ? 'text-emerald-400' : 'text-rose-400'}>{psnResult.valid ? 'VALID FORMAT' : 'UNRECOGNIZED'}</strong></div>
-                <div>Type: <span className="text-[#F4F3F8] uppercase">{psnResult.kind}</span></div>
-                <div>Region Hint: <span className="text-[#F4F3F8]">{psnResult.regionHint}</span></div>
-                <p className="text-[11px] text-[#78748C] pt-1">{psnResult.note}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form onSubmit={handleCheckImei} className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3">
+              <div className="text-xs font-bold text-[#F4F3F8] flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#FACC15]" /> IMEI Checker (15-Digit Luhn &amp; TAC)
               </div>
-            )}
-          </form>
+              <input
+                value={imeiInput}
+                onChange={(e) => setImeiInput(e.target.value)}
+                placeholder="Enter 15-digit IMEI (dial *#06#)"
+                className="w-full min-h-[40px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={toolBusy}
+                className="min-h-[38px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold"
+              >
+                Verify IMEI
+              </button>
+              {!imeiApiConfig.configured && (
+                <p className="text-[11px] text-amber-300">
+                  Add IMEI API key in Super Admin for exact model and blacklist.
+                </p>
+              )}
+              {imeiResult && (
+                <div className="rounded-lg bg-[#111118] border border-[#262634] p-3 text-xs space-y-1">
+                  <div>Format: <strong className={imeiResult.validFormat ? 'text-emerald-400' : 'text-rose-400'}>{imeiResult.validFormat ? 'Valid 15 digits' : 'Invalid'}</strong></div>
+                  <div>Luhn Check: <strong className={imeiResult.luhnPassed ? 'text-emerald-400' : 'text-rose-400'}>{imeiResult.luhnPassed ? 'PASSED' : 'FAILED'}</strong></div>
+                  <div>Brand / Model: <span className="text-[#F4F3F8]">{imeiResult.manufacturerHint}</span></div>
+                  <div>Blacklist Status: <span className="text-[#FACC15]">{imeiResult.blacklistStatus}</span></div>
+                  <p className="text-[11px] text-[#78748C] pt-1">{imeiResult.note}</p>
+                </div>
+              )}
+            </form>
+
+            <form onSubmit={handleCheckPsn} className="rounded-xl bg-[#09090D] border border-[#262634] p-4 space-y-3">
+              <div className="text-xs font-bold text-[#F4F3F8] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#FACC15]" /> Phone PSN Checker
+              </div>
+              <input
+                value={psnInput}
+                onChange={(e) => setPsnInput(e.target.value)}
+                placeholder="Phone Product Serial Number (e.g. R58N123ABCD)"
+                className="w-full min-h-[40px] px-3 rounded-xl bg-[#111118] border border-[#262634] text-xs font-mono text-[#F4F3F8]"
+                required
+              />
+              <button
+                type="submit"
+                disabled={toolBusy}
+                className="min-h-[38px] px-4 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold"
+              >
+                Check Phone PSN
+              </button>
+              {psnResult && (
+                <div className="rounded-lg bg-[#111118] border border-[#262634] p-3 text-xs space-y-1">
+                  <div>Status: <strong className={psnResult.valid ? 'text-emerald-400' : 'text-rose-400'}>{psnResult.valid ? 'VALID FORMAT' : 'INVALID / SUSPICIOUS'}</strong></div>
+                  <div>Type: <span className="text-[#F4F3F8] uppercase">{psnResult.kind.replace(/_/g, ' ')}</span></div>
+                  <div>Brand Hint: <span className="text-[#F4F3F8]">{psnResult.brandHint}</span></div>
+                  <p className="text-[11px] text-[#78748C] pt-1">{psnResult.note}</p>
+                </div>
+              )}
+            </form>
+          </div>
         </div>
       )}
 
@@ -1082,7 +1366,7 @@ export function SuperAdminVaultPanel({ profile, onToast }: SuperAdminVaultPanelP
               <Wifi className="w-4 h-4 text-[#FACC15]" /> Owner Device Saved WiFi Vault (PIN + Consent Required)
             </div>
             <p className="text-[11px] text-[#A6A3B8]">
-              Browsers never let websites silently read your phone or computer&apos;s saved WiFi passwords. On Android, view your own password in <strong>Settings → Network → Wi-Fi → Gear → Share</strong>. You may optionally store your own encrypted WiFi note here; revealing it requires explicit consent and your Super Admin PIN.
+              Browsers never let websites silently read your phone or computer&apos;s saved WiFi passwords. On Android, view your own password in <strong>Settings &gt; Network &gt; Wi-Fi &gt; Gear &gt; Share</strong>. You may optionally store your own encrypted WiFi note here; revealing it requires explicit consent and your Super Admin PIN.
             </p>
             <label className="inline-flex items-center gap-2 text-xs text-[#D6D3E2] cursor-pointer">
               <input

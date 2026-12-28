@@ -517,7 +517,7 @@ Or on Windows PowerShell:
 > Keep \`android.keystore\` and its password private and backed up — Google Play requires the same signing key (or Play App Signing) for all future updates.
 
 ## 3. Remove Browser Address Bar (Digital Asset Links)
-1. Copy the SHA-256 fingerprint from your keystore (and from **Play Console → Setup → App integrity → Play App Signing**).
+1. Copy the SHA-256 fingerprint from your keystore (and from **Play Console > Setup > App integrity > Play App Signing**).
 2. Put both fingerprints inside \`.well-known/assetlinks.json\` (or set \`ANDROID_ASSETLINKS_SHA256\` and \`ANDROID_PACKAGE_NAME=${packageId}\` in your server environment).
 3. Verify \`https://${host}/.well-known/assetlinks.json\` returns HTTP 200 JSON.
 

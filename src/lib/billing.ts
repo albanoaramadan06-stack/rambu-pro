@@ -543,7 +543,7 @@ export async function redeemProCode(
   userId: string,
   email: string,
   rawCode: string
-): Promise<{ billing?: UserBillingRecord; error?: string }> {
+): Promise<{ billing?: UserBillingRecord; durationDays?: number; error?: string }> {
   const code = normalizeProCode(rawCode);
   if (code.length < 6 || !/^[A-Z0-9-]+$/.test(code)) {
     return { error: 'Enter a valid Pro code (e.g. RAMBU-XXXX-XXXX).' };
@@ -560,8 +560,12 @@ export async function redeemProCode(
       return { error: 'This Pro code has already been redeemed.' };
     }
 
+    const rawDays = Number(codeData.duration_days);
+    const durationDays =
+      rawDays === 7 || rawDays === 30 || rawDays === 365 ? rawDays : PRO_DURATION_DAYS;
+
     const current = await getUserBilling(userId, email);
-    const proUntilDate = new Date(Date.now() + PRO_DURATION_DAYS * 86400 * 1000);
+    const proUntilDate = new Date(Date.now() + durationDays * 86400 * 1000);
     const userRef = doc(db, 'users', userId);
 
     const batch = writeBatch(db);
@@ -578,6 +582,7 @@ export async function redeemProCode(
     await batch.commit();
 
     return {
+      durationDays,
       billing: {
         ...current,
         proUntil: proUntilDate.toISOString(),
@@ -818,6 +823,45 @@ export async function adminListProCodes(): Promise<ProCodeRecord[]> {
   const codes = snap.docs.map((d) => mapProCode(d.id, d.data()));
   codes.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return codes;
+}
+
+export async function adminGenerateProCode(
+  adminUid: string,
+  durationDays: 7 | 30 | 365
+): Promise<{ code?: ProCodeRecord; error?: string }> {
+  if (durationDays !== 7 && durationDays !== 30 && durationDays !== 365) {
+    return { error: 'Duration must be 7, 30, or 365 days.' };
+  }
+  try {
+    const code = generateProCode();
+    const requestId = `manual_${durationDays}d_${Date.now()}`;
+    await setDoc(doc(db, 'proCodes', code), {
+      code,
+      duration_days: durationDays,
+      request_id: requestId,
+      created_by: adminUid,
+      used: false,
+      redeemed_by: '',
+      created_at: serverTimestamp(),
+      used_at: null,
+    });
+    return {
+      code: {
+        code,
+        duration_days: durationDays,
+        request_id: requestId,
+        created_by: adminUid,
+        used: false,
+        redeemed_by: '',
+        created_at: new Date().toISOString(),
+        used_at: null,
+      },
+    };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : 'Failed to generate Pro code.',
+    };
+  }
 }
 
 export async function adminApprovePaymentRequest(

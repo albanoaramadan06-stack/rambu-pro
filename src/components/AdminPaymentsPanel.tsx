@@ -1056,21 +1056,18 @@ x-webhook-secret: YOUR_SECRET_TOKEN`}</pre>
         <div className="pt-2">
           <SuperAdminVaultPanel profile={profile} onToast={onToast} />
         </div>
-      ) : codes.length === 0 ? (
-        <p className="text-xs text-[#78748C]">No Pro codes generated yet.</p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {codes.slice(0, 20).map((c) => (
-            <div
-              key={c.code}
-              className="rounded-lg border border-[#262634] bg-[#09090D] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="font-mono text-[#F4F3F8]">{c.code}</span>
-              <span className={c.used ? 'text-[#78748C]' : 'text-emerald-400 font-medium'}>
-                {c.used ? 'Redeemed' : 'Available'}
-              </span>
-            </div>
-          ))}
+        <div className="rounded-xl border border-[#262634] bg-[#09090D] p-5 text-xs space-y-3">
+          <p className="text-[#A6A3B8] leading-relaxed">
+            For security, Pro code generation (7, 30, or 365 days) and the used/unused codes list are locked inside your <strong className="text-[#F4F3F8]">Super Admin Vault</strong> behind your email, password, and PIN.
+          </p>
+          <button
+            type="button"
+            onClick={() => setTab('intl_security')}
+            className="min-h-[38px] px-4 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#09090D] text-xs font-bold"
+          >
+            Open PIN-Protected Pro Codes Vault
+          </button>
         </div>
       )}
     </section>

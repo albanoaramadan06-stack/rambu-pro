@@ -203,7 +203,7 @@ export function UpgradeProModal({
       if (res.billing) {
         onBillingUpdated(res.billing);
         setCodeInput('');
-        onToast(`RAMBU PRO unlocked for ${PRO_DURATION_DAYS} days!`, 'success');
+        onToast(`RAMBU PRO unlocked for ${res.durationDays ?? PRO_DURATION_DAYS} days!`, 'success');
       }
     } finally {
       setRedeeming(false);
@@ -542,7 +542,7 @@ export function UpgradeProModal({
             </div>
             {currency !== 'USD' && exchangeRates[currency] && (
               <p className="text-[11px] text-emerald-400">
-                Converted at Admin rate: 1 USD = {exchangeRates[currency].toLocaleString()} {currency} →{' '}
+                Converted at Admin rate: 1 USD = {exchangeRates[currency].toLocaleString()} {currency} ={' '}
                 {formatCurrencyAmount(
                   convertUsdToCurrency(PRO_PRICE_USD, currency, exchangeRates) ?? 0,
                   currency

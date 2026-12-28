@@ -79,8 +79,17 @@ const BLOCKED_IP_HASHES = new Map<string, number>();
 const RATE_BUCKETS = new Map<string, number[]>();
 const SECURITY_INCIDENTS: SecurityIncident[] = [];
 const CHECK_LOGS: ToolCheckLog[] = [];
+interface EncryptedImeiConfig {
+  apiUrl: string;
+  ivHex: string;
+  tagHex: string;
+  cipherHex: string;
+  updatedAt: number;
+}
+
 const AUTHENTIC_SERIALS = new Map<string, { serial: string; label: string; addedAt: number }>();
 const WIFI_VAULT = new Map<string, EncryptedWifiEntry>();
+let savedImeiConfig: EncryptedImeiConfig | null = null;
 
 function hashSecretScrypt(value: string): ScryptDigest {
   const salt = crypto.randomBytes(16);
@@ -117,7 +126,7 @@ function encryptVaultText(plain: string): { ivHex: string; tagHex: string; ciphe
   };
 }
 
-function decryptVaultText(entry: EncryptedWifiEntry): string {
+function decryptVaultText(entry: Pick<EncryptedWifiEntry, 'ivHex' | 'tagHex' | 'cipherHex'>): string {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
     VAULT_ENC_KEY,
@@ -129,6 +138,32 @@ function decryptVaultText(entry: EncryptedWifiEntry): string {
     decipher.final(),
   ]);
   return dec.toString('utf8');
+}
+
+function getActiveImeiConfig(): { apiUrl: string; apiKey: string; source: 'env' | 'vault' } | null {
+  const envUrl = (process.env.IMEI_CHECK_API_URL ?? '').trim();
+  const envKey = (process.env.IMEI_CHECK_API_KEY ?? '').trim();
+  if (envUrl && envKey && isSafeExternalHttpsUrl(envUrl)) {
+    return { apiUrl: envUrl, apiKey: envKey, source: 'env' };
+  }
+  if (savedImeiConfig && isSafeExternalHttpsUrl(savedImeiConfig.apiUrl)) {
+    try {
+      const apiKey = decryptVaultText(savedImeiConfig);
+      if (apiKey) return { apiUrl: savedImeiConfig.apiUrl, apiKey, source: 'vault' };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function maskUrlHost(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    return `${u.protocol}//${u.host}${u.pathname === '/' ? '' : u.pathname}`;
+  } catch {
+    return '';
+  }
 }
 
 function getEnvCredentialOverride(): { email: string; password: string; pin: string } | null {
@@ -545,9 +580,7 @@ export function registerSuperAdminRoutes(app: Express): void {
           (process.env.TWILIO_AUTH_TOKEN ?? '').trim() &&
           (process.env.TWILIO_VERIFY_SERVICE_SID ?? '').trim()
       ),
-      imeiProviderConfigured: Boolean(
-        (process.env.IMEI_CHECK_API_URL ?? '').trim() && (process.env.IMEI_CHECK_API_KEY ?? '').trim()
-      ),
+      imeiProviderConfigured: Boolean(getActiveImeiConfig()),
       psnProviderConfigured: Boolean(
         (process.env.PSN_CHECK_API_URL ?? '').trim() && (process.env.PSN_CHECK_API_KEY ?? '').trim()
       ),
@@ -558,35 +591,108 @@ export function registerSuperAdminRoutes(app: Express): void {
     });
   });
 
-  // IMEI checker (Luhn + TAC + optional SSRF-guarded provider API)
+  // Super Admin-only encrypted IMEI API configuration (NEVER returns raw API key!)
+  app.get('/api/super-admin/tools/imei/config', (req: Request, res: Response) => {
+    if (!requireVaultSession(req, res)) return;
+    const active = getActiveImeiConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      configured: Boolean(active),
+      source: active?.source ?? 'none',
+      apiUrl: active ? maskUrlHost(active.apiUrl) : '',
+      hasApiKey: Boolean(active),
+      updatedAt: savedImeiConfig?.updatedAt ?? null,
+    });
+  });
+
+  app.post('/api/super-admin/tools/imei/config', (req: Request, res: Response) => {
+    if (!requireVaultSession(req, res)) return;
+    const body = req.body as { apiUrl?: unknown; apiKey?: unknown };
+    const apiUrl = String(body?.apiUrl ?? '').trim();
+    const apiKey = String(body?.apiKey ?? '').trim();
+    if (!isSafeExternalHttpsUrl(apiUrl)) {
+      res.status(400).json({ error: 'Enter a valid public HTTPS API URL (localhost/private IPs are blocked).' });
+      return;
+    }
+    if (!apiKey || apiKey.length < 8 || apiKey.length > 512) {
+      res.status(400).json({ error: 'Enter a valid IMEI API key (8–512 characters).' });
+      return;
+    }
+    const enc = encryptVaultText(apiKey);
+    savedImeiConfig = { apiUrl, ...enc, updatedAt: Date.now() };
+    res.json({
+      ok: true,
+      configured: true,
+      source: 'vault',
+      apiUrl: maskUrlHost(apiUrl),
+      hasApiKey: true,
+      updatedAt: savedImeiConfig.updatedAt,
+    });
+  });
+
+  app.delete('/api/super-admin/tools/imei/config', (req: Request, res: Response) => {
+    if (!requireVaultSession(req, res)) return;
+    savedImeiConfig = null;
+    res.json({ ok: true, configured: Boolean(getActiveImeiConfig()) });
+  });
+
+  // IMEI checker (Luhn + TAC + optional Super Admin-configured SSRF-guarded provider API)
   app.post('/api/super-admin/tools/imei', async (req: Request, res: Response) => {
     if (!requireVaultSession(req, res)) return;
     const imei = String((req.body as { imei?: unknown })?.imei ?? '').trim();
     const result = analyzeImei(imei);
 
-    const apiUrl = (process.env.IMEI_CHECK_API_URL ?? '').trim();
-    const apiKey = (process.env.IMEI_CHECK_API_KEY ?? '').trim();
-    if (result.validFormat && result.luhnPassed && apiUrl && apiKey && isSafeExternalHttpsUrl(apiUrl)) {
+    const active = getActiveImeiConfig();
+    if (result.validFormat && result.luhnPassed && !active) {
+      result.blacklistStatus = 'unavailable_no_provider';
+      result.note = 'Add IMEI API key in Super Admin for exact model and blacklist.';
+    } else if (result.validFormat && result.luhnPassed && active) {
       try {
-        const u = new URL(apiUrl);
+        const u = new URL(active.apiUrl);
         u.searchParams.set('imei', result.normalized);
         const ext = await fetch(u.toString(), {
-          headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+          headers: { Authorization: `Bearer ${active.apiKey}`, 'X-API-Key': active.apiKey, Accept: 'application/json' },
         });
         if (ext.ok) {
           const data = (await ext.json().catch(() => ({}))) as {
             blacklisted?: boolean;
+            stolen?: boolean;
             status?: string;
+            blacklist_status?: string;
             brand?: string;
+            make?: string;
+            model?: string;
+            device_name?: string;
+            object?: { brand?: string; model?: string; name?: string; blacklisted?: boolean; stolen?: boolean };
           };
-          if (typeof data.blacklisted === 'boolean') {
-            result.blacklistStatus = data.blacklisted ? 'blacklisted' : 'clean';
+          const nested = data.object && typeof data.object === 'object' ? data.object : undefined;
+          const brand = String(data.brand ?? data.make ?? nested?.brand ?? '').trim();
+          const model = String(data.model ?? data.device_name ?? nested?.model ?? nested?.name ?? '').trim();
+          if (brand || model) {
+            result.manufacturerHint = [brand, model].filter(Boolean).join(' ').slice(0, 96);
           }
-          if (data.brand) result.manufacturerHint = String(data.brand).slice(0, 64);
-          result.note = `Verified with external IMEI provider (HTTP ${ext.status}).`;
+          const isBlacklisted =
+            data.blacklisted === true ||
+            data.stolen === true ||
+            nested?.blacklisted === true ||
+            nested?.stolen === true ||
+            /blacklist|stolen|lost|blocked/i.test(String(data.blacklist_status ?? data.status ?? ''));
+          const isClean =
+            data.blacklisted === false ||
+            data.stolen === false ||
+            nested?.blacklisted === false ||
+            nested?.stolen === false ||
+            /clean|clear|ok|valid/i.test(String(data.blacklist_status ?? data.status ?? ''));
+          if (isBlacklisted) result.blacklistStatus = 'blacklisted';
+          else if (isClean) result.blacklistStatus = 'clean';
+          else result.blacklistStatus = 'unknown';
+          result.note = `Verified with external IMEI API (${active.source === 'env' ? 'server env' : 'Super Admin key'}, HTTP ${ext.status}).`;
+        } else {
+          result.note = `IMEI API returned HTTP ${ext.status}. Verify your API URL and key in Super Admin.`;
         }
       } catch {
-        result.note = 'Local Luhn passed; external IMEI provider could not be reached.';
+        result.note = 'Local Luhn passed; external IMEI API could not be reached.';
       }
     }
 
@@ -599,7 +705,7 @@ export function registerSuperAdminRoutes(app: Express): void {
     res.json({ ok: true, result });
   });
 
-  // PSN / PlayStation serial checker
+  // Phone PSN (Product Serial Number) checker
   app.post('/api/super-admin/tools/psn', async (req: Request, res: Response) => {
     if (!requireVaultSession(req, res)) return;
     const value = String((req.body as { value?: unknown })?.value ?? '').trim();
@@ -616,10 +722,10 @@ export function registerSuperAdminRoutes(app: Express): void {
         });
         if (ext.ok) {
           result.externalStatus = 'verified';
-          result.note = 'Format valid and checked with external PSN provider.';
+          result.note = 'Format valid and checked with external Phone PSN provider.';
         }
       } catch {
-        result.note = 'Format valid; external PSN provider unreachable.';
+        result.note = 'Format valid; external Phone PSN provider unreachable.';
       }
     }
 
@@ -627,7 +733,7 @@ export function registerSuperAdminRoutes(app: Express): void {
       kind: 'psn',
       maskedInput: maskValue(result.normalized),
       verdict: result.valid ? result.kind : 'invalid',
-      note: result.regionHint,
+      note: result.brandHint,
     });
     res.json({ ok: true, result });
   });

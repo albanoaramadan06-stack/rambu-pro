@@ -934,10 +934,10 @@ export function RambuAgentWidget({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open RAMBU AI assistant"
-          className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 inline-flex items-center gap-2 min-h-[46px] px-4 py-2.5 rounded-full bg-[#1D1530] hover:bg-[#271C42] border border-[#7C3AED]/70 text-[#F4F3F8] shadow-xl shadow-black/50 transition-all active:scale-95"
+          title="RAMBU AI"
+          className="fixed bottom-[76px] right-3 md:bottom-4 md:right-4 z-30 inline-flex items-center justify-center w-10 h-10 md:w-11 md:h-11 rounded-full bg-[#1D1530]/95 hover:bg-[#271C42] border border-[#7C3AED]/70 text-[#F4F3F8] shadow-lg shadow-black/50 opacity-90 hover:opacity-100 transition-all active:scale-95"
         >
           <Sparkles className="w-4 h-4 text-[#FACC15]" aria-hidden="true" />
-          <span className="text-xs font-bold tracking-wide whitespace-nowrap">RAMBU AI</span>
         </button>
       )}
 

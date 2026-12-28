@@ -93,8 +93,8 @@ export function AppShell({
       <main
         className={
           fullBleed
-            ? 'flex-1 pb-16 md:pb-0'
-            : 'flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-6 md:pt-10 pb-24 md:pb-12'
+            ? 'flex-1 pb-24 md:pb-16'
+            : 'flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-6 md:pt-10 pb-32 md:pb-24'
         }
       >
         {children}

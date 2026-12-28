@@ -954,8 +954,9 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/proCodes/$(incoming().pro_code)).data.used == true &&
             getAfter(/databases/$(database)/documents/proCodes/$(incoming().pro_code)).data.redeemed_by == request.auth.uid &&
             incoming().proUntil is timestamp &&
-            incoming().proUntil >= request.time + duration.value(28, 'd') &&
-            incoming().proUntil <= request.time + duration.value(32, 'd')) ||
+            get(/databases/$(database)/documents/proCodes/$(incoming().pro_code)).data.duration_days in [7, 30, 365] &&
+            incoming().proUntil >= request.time + duration.value(get(/databases/$(database)/documents/proCodes/$(incoming().pro_code)).data.duration_days - 1, 'd') &&
+            incoming().proUntil <= request.time + duration.value(get(/databases/$(database)/documents/proCodes/$(incoming().pro_code)).data.duration_days + 2, 'd')) ||
           (isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['proUntil', 'pro_code', 'updated_at']))
         );

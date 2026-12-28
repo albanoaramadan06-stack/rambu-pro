@@ -266,6 +266,7 @@ export function injectIntlSecurityRuntime(
 
   function sendAnalyticsPing() {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    if (!/^\\/p\\/[a-z0-9-]+/i.test(location.pathname || '')) return;
     try {
       fetch('/api/intl/analytics/ping', {
         method: 'POST',
