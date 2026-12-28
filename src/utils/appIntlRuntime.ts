@@ -45,7 +45,7 @@ export function injectIntlSecurityRuntime(
   .rintl-bg {
     position: fixed;
     inset: 0;
-    z-index: 99994;
+    z-index: 100000;
     background: rgba(4, 4, 9, 0.8);
     display: none;
     align-items: flex-end;

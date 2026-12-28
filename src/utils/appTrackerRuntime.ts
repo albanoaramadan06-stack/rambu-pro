@@ -39,31 +39,12 @@ export function injectSatelliteTrackerRuntime(
 
   const styleBlock = `<style data-rambu-tracker="true">
   .rtrk-fab {
-    position: fixed;
-    left: 12px;
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-    z-index: 99979;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 13px;
-    border-radius: 999px;
-    background: rgba(17, 17, 24, 0.94);
-    border: 1px solid ${options.accentColor};
-    color: #F4F3F8;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 13px;
-    font-weight: 700;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    cursor: pointer;
+    display: none !important;
   }
   .rtrk-bg {
     position: fixed;
     inset: 0;
-    z-index: 99992;
+    z-index: 100000;
     background: rgba(4, 4, 9, 0.78);
     display: none;
     align-items: flex-end;
@@ -1077,26 +1058,12 @@ export function injectSatelliteTrackerRuntime(
   }
 
   function mountQuickButton() {
-    if (!SHOW_QUICK || !document.body || document.querySelector('.rtrk-fab')) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'rtrk-fab';
-    btn.setAttribute('aria-label', 'Open live satellite GPS map');
-    btn.textContent = 'Live Map';
-    btn.addEventListener('click', function () { open('map'); });
-    document.body.appendChild(btn);
-    setInterval(function(){
-      try {
-        var modalsOpen = document.querySelector('.rpwa-modal-bg.open, .rtrk-bg.open, .rfb-backdrop.open, #social-profile-modal[style*="display: flex"], #social-profile-modal[style*="display:flex"], [role="dialog"][style*="display: flex"], [role="dialog"][style*="display:flex"]');
-        if (btn) {
-          btn.style.display = modalsOpen ? 'none' : 'flex';
-        }
-      } catch(_){}
-    }, 200);
+    // Floating rtrk-fab button deleted completely from code so it never covers buttons or modals
   }
 
   window.RAMBU_TRACKER = {
     ready: true,
+    label: 'Live Map',
     open: open,
     close: close,
     startPhoneTracking: startPhoneTracking,

@@ -381,90 +381,13 @@ export function injectPwaAndGpsRuntime(
   });
 
   const styleBlock = `<style data-rambu-pwa-gps="true">
-  .rpwa-bar {
-    position: fixed;
-    right: 12px;
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-    z-index: 99980;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-    pointer-events: none;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  .rpwa-chip {
-    pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 5px 10px 5px 6px;
-    border-radius: 999px;
-    background: rgba(17, 17, 24, 0.94);
-    border: 1px solid ${palette.accent};
-    color: #F4F3F8;
-    font-size: 13px;
-    font-weight: 700;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    cursor: pointer;
-  }
-  .rpwa-chip-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    padding: 0;
-  }
-  .rpwa-chip-icon {
-    width: 26px;
-    height: 26px;
-    border-radius: 8px;
-    object-fit: cover;
-    display: block;
-    flex-shrink: 0;
-  }
-  .rpwa-chip-close {
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-    border: none;
-    background: rgba(255, 255, 255, 0.08);
-    color: #A6A3B8;
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .rpwa-gps-btn {
-    pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 12px;
-    border-radius: 999px;
-    background: rgba(17, 17, 24, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #F4F3F8;
-    font-size: 12px;
-    font-weight: 600;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
-    backdrop-filter: blur(10px);
-    cursor: pointer;
+  .rpwa-bar, .rpwa-chip, .rpwa-gps-btn {
+    display: none !important;
   }
   .rpwa-modal-bg {
     position: fixed;
     inset: 0;
-    z-index: 99990;
+    z-index: 100000;
     background: rgba(5, 5, 10, 0.72);
     display: none;
     align-items: flex-end;
@@ -633,73 +556,7 @@ export function injectPwaAndGpsRuntime(
   var gpsBtnLabel = null;
 
   function ensureUI() {
-    if (bar || !document.body) return;
-    bar = document.createElement('div');
-    bar.className = 'rpwa-bar';
-    bar.setAttribute('data-rambu-ui', 'pwa-gps');
-
-    setInterval(function(){
-      try {
-        var modalsOpen = document.querySelector('.rpwa-modal-bg.open, .rtrk-bg.open, .rfb-backdrop.open, #social-profile-modal[style*="display: flex"], #social-profile-modal[style*="display:flex"], [role="dialog"][style*="display: flex"], [role="dialog"][style*="display:flex"]');
-        if (bar) {
-          bar.style.display = modalsOpen ? 'none' : 'flex';
-        }
-      } catch(_){}
-    }, 200);
-
-    if (SHOW_QUICK_GPS) {
-      var gpsBtn = document.createElement('button');
-      gpsBtn.type = 'button';
-      gpsBtn.className = 'rpwa-gps-btn';
-      gpsBtn.setAttribute('aria-label', 'Show current GPS location');
-      gpsBtn.textContent = 'My Location';
-      gpsBtnLabel = gpsBtn;
-      gpsBtn.addEventListener('click', function () {
-        openLocationModal(true);
-      });
-      bar.appendChild(gpsBtn);
-    }
-
-    if (!isInstalled && !dismissed) {
-      installChip = document.createElement('div');
-      installChip.className = 'rpwa-chip';
-
-      var mainBtn = document.createElement('button');
-      mainBtn.type = 'button';
-      mainBtn.className = 'rpwa-chip-btn';
-      mainBtn.setAttribute('aria-label', 'Install ' + APP_NAME);
-
-      var iconImg = document.createElement('img');
-      iconImg.className = 'rpwa-chip-icon';
-      iconImg.src = APP_ICON;
-      iconImg.alt = APP_NAME;
-      mainBtn.appendChild(iconImg);
-
-      var label = document.createElement('span');
-      label.textContent = 'Install App';
-      mainBtn.appendChild(label);
-
-      mainBtn.addEventListener('click', function () {
-        promptInstall();
-      });
-
-      var closeX = document.createElement('button');
-      closeX.type = 'button';
-      closeX.className = 'rpwa-chip-close';
-      closeX.setAttribute('aria-label', 'Dismiss install button');
-      closeX.textContent = '×';
-      closeX.addEventListener('click', function () {
-        dismissed = true;
-        try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch (_) {}
-        if (installChip) installChip.remove();
-      });
-
-      installChip.appendChild(mainBtn);
-      installChip.appendChild(closeX);
-      bar.appendChild(installChip);
-    }
-
-    document.body.appendChild(bar);
+    // Floating bar deleted completely from code so it never covers buttons or modals
   }
 
   function showInstallGuide() {
@@ -709,7 +566,7 @@ export function injectPwaAndGpsRuntime(
       installModal.className = 'rpwa-modal-bg';
       installModal.setAttribute('role', 'dialog');
       installModal.setAttribute('aria-modal', 'true');
-      installModal.setAttribute('aria-label', 'Install ' + APP_NAME);
+      installModal.setAttribute('aria-label', 'Install App ' + APP_NAME);
 
       var card = document.createElement('div');
       card.className = 'rpwa-modal';
@@ -725,7 +582,7 @@ export function injectPwaAndGpsRuntime(
       var info = document.createElement('div');
       var title = document.createElement('div');
       title.className = 'rpwa-modal-title';
-      title.textContent = 'Install ' + APP_NAME;
+      title.textContent = 'Install App: ' + APP_NAME;
       var sub = document.createElement('div');
       sub.className = 'rpwa-modal-sub';
       sub.textContent = 'Add the app icon to your home screen for quick full-screen access.';

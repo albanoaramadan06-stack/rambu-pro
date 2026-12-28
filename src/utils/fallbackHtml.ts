@@ -149,12 +149,21 @@ function baseDocument(title: string, bodyContent: string, scriptContent: string)
   .field { margin-bottom: 12px; }
   .faq-body { display: none; margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .faq-item.open .faq-body { display: block; }
+  #social-profile-modal, [role="dialog"], .rfb-backdrop, .modal-backdrop {
+    z-index: 100000 !important;
+  }
+  .rpwa-bar, .rpwa-chip, .rtrk-fab {
+    display: none !important;
+  }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">${safeTitle}</div>
-  <span class="small" id="header-meta">Interactive App</span>
+  <div class="header-actions" style="display:flex;align-items:center;gap:8px;">
+    <button type="button" class="btn btn-sm" id="header-profile-btn" onclick="switchTab('profile')">Profile</button>
+    <button type="button" class="btn btn-sm btn-primary" id="header-auth-btn" onclick="openCloudAuth()">Sign In</button>
+  </div>
 </header>
 <div id="toast" class="toast" role="status"></div>
 <main>
@@ -171,6 +180,24 @@ ${bodyContent}
     window.__t=setTimeout(function(){el.classList.remove('show');},2200);
   }
   window.appToast=toast;
+  window.openCloudAuth=function(){
+    if(window.RAMBU_FIREBASE) window.RAMBU_FIREBASE.openModal('auth');
+  };
+  window.doSignOut=async function(){
+    if(window.RAMBU_FIREBASE){ await window.RAMBU_FIREBASE.signOut(); toast('Signed out'); }
+  };
+  window.addEventListener('rambu:auth', function(ev){
+    var user = ev.detail && ev.detail.user;
+    var hAuth = document.getElementById('header-auth-btn');
+    var hProf = document.getElementById('header-profile-btn');
+    if(user){
+      if(hAuth){ hAuth.textContent = 'Sign Out'; hAuth.className = 'btn btn-sm'; hAuth.onclick = window.doSignOut; }
+      if(hProf){ hProf.textContent = (user.displayName || user.email || 'Profile').slice(0, 16); }
+    } else {
+      if(hAuth){ hAuth.textContent = 'Sign In'; hAuth.className = 'btn btn-sm btn-primary'; hAuth.onclick = window.openCloudAuth; }
+      if(hProf){ hProf.textContent = 'Profile'; }
+    }
+  });
   window.switchTab=function(id){
     document.querySelectorAll('.view').forEach(function(v){v.classList.toggle('active',v.id==='view-'+id);});
     document.querySelectorAll('.tab-btn').forEach(function(b){b.classList.toggle('active',b.dataset.tab===id);});
@@ -1191,7 +1218,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     </div>
     <div class="card"><h3 style="margin-bottom:8px;">My Posts</h3><div id="my-posts-list"></div></div>
   </section>
-  <div id="social-profile-modal" style="display:none;position:fixed;inset:0;z-index:9990;background:rgba(5,5,9,0.82);align-items:center;justify-content:center;padding:16px;">
+  <div id="social-profile-modal" style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(5,5,9,0.85);align-items:center;justify-content:center;padding:16px;">
     <div class="card" style="width:100%;max-width:380px;margin:0;">
       <div class="row" style="margin-bottom:10px;">
         <div class="row" style="justify-content:flex-start;gap:10px;">
@@ -1473,11 +1500,14 @@ function buildSocialHtml(title: string, safePrompt: string): string {
     var pStats = document.getElementById('profile-stats');
     var pEdit = document.getElementById('profile-edit-form');
     var pOut = document.getElementById('profile-out-btn');
-    var pAuth = document.getElementById('profile-auth-btn');
+    var hAuth = document.getElementById('header-auth-btn');
+    var hProf = document.getElementById('header-profile-btn');
     if(cloudUser){
       var dn = (myProfile && myProfile.name) || String(cloudUser.displayName || '').trim() || (String(cloudUser.email || '').split('@')[0] || 'Member');
       var uname = (myProfile && myProfile.username) ? '@' + myProfile.username : '';
       var purl = safeImg(myProfile ? myProfile.photo_url : cloudUser.photoURL);
+      if(hAuth){ hAuth.textContent = 'Sign Out'; hAuth.className = 'btn btn-sm'; hAuth.onclick = doSignOut; }
+      if(hProf){ hProf.textContent = dn.slice(0, 16); }
       pAvatar.innerHTML = purl ? '<img src="'+esc(purl)+'" alt="'+esc(dn)+'" style="width:100%;height:100%;object-fit:cover;display:block;" />' : esc(dn.slice(0,2).toUpperCase());
       pName.textContent = dn;
       if(pUser){ pUser.textContent = uname; pUser.style.display = uname ? 'block' : 'none'; }
@@ -1493,6 +1523,8 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       pOut.style.display = 'inline-flex';
       if(pAuth) pAuth.style.display = 'none';
     } else {
+      if(hAuth){ hAuth.textContent = 'Sign In'; hAuth.className = 'btn btn-sm btn-primary'; hAuth.onclick = openCloudAuth; }
+      if(hProf){ hProf.textContent = 'Profile'; }
       pAvatar.textContent = 'G';
       pName.textContent = 'Guest';
       if(pUser) pUser.style.display = 'none';
@@ -1500,7 +1532,7 @@ function buildSocialHtml(title: string, safePrompt: string): string {
       if(pStats) pStats.style.display = 'none';
       if(pEdit) pEdit.style.display = 'none';
       pOut.style.display = 'none';
-      if(pAuth) pAuth.style.display = 'inline-flex';
+      if(pAuth) pAuth.style.display = 'none';
     }
     var feedEl = document.getElementById('feed-list');
     if(feedErr){

@@ -978,8 +978,8 @@ export function prepareStandalonePublishedHtml(
     /Preview frame is isolated\.[^'"]*/g,
     ''
   );
-  if (html.includes('rfb-fab') && !html.includes('data-rambu-hide-dev="true"')) {
-    const hideDevStyle = '<style data-rambu-hide-dev="true">.rfb-fab,.rfb-tabs,.rfb-note{display:none!important;}</style>';
+  if (!html.includes('data-rambu-hide-dev="true"')) {
+    const hideDevStyle = '<style data-rambu-hide-dev="true">.rfb-fab,.rfb-tabs,.rfb-note,.rpwa-bar,.rpwa-chip,.rtrk-fab{display:none!important;}#modal-golive,#modal-auth,.modal,[role="dialog"],.rfb-backdrop,.rpwa-modal-bg,.rtrk-bg,#social-profile-modal{z-index:100000!important;}</style>';
     if (/<\/head>/i.test(html)) {
       html = html.replace(/<\/head>/i, `${hideDevStyle}\n</head>`);
     } else {

@@ -178,7 +178,7 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
   .rfb-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 9995;
+    z-index: 100000;
     background: rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(4px);
     display: none;
