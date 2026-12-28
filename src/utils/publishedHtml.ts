@@ -1,4 +1,5 @@
 import { injectPwaAndGpsRuntime } from './appPwaRuntime.ts';
+import { buildSeoAndJsonLdTags } from './appPlayStore.ts';
 
 const SLUG_RE = /^[a-z0-9-]{1,100}$/;
 export const SAMPLE_STREAM_URL =
@@ -929,6 +930,8 @@ function buildLiveStreamRuntimePatch(): string {
 export interface PreparePublishedOptions {
   slug?: string;
   appName?: string;
+  origin?: string;
+  description?: string;
 }
 
 function readTitleFallback(html: string, slug?: string): string {
@@ -1024,7 +1027,28 @@ export function prepareStandalonePublishedHtml(
   const slug = options?.slug ? String(options.slug).trim() : '';
   if (slug) {
     const appName = (options?.appName || '').trim() || readTitleFallback(html, slug);
+    const origin = (options?.origin || '').replace(/\/+$/, '');
+    const safeSlug = encodeURIComponent(slug);
+    const canonicalUrl = origin ? `${origin}/p/${safeSlug}` : undefined;
+    const imageUrl = origin ? `${origin}/p/${safeSlug}/feature-graphic.png` : undefined;
     html = injectPwaAndGpsRuntime(html, { slug, appName });
+
+    // Strip any prior injected SEO block so output stays idempotent
+    html = html
+      .replace(/<meta\s+data-rambu-seo="true"[^>]*>\s*/gi, '')
+      .replace(/<link\s+data-rambu-seo="true"[^>]*>\s*/gi, '')
+      .replace(/<script\s+data-rambu-seo="true"[^>]*>[\s\S]*?<\/script>\s*/gi, '');
+    const seoBlock = buildSeoAndJsonLdTags({
+      appName,
+      description: options?.description,
+      canonicalUrl,
+      imageUrl,
+    });
+    if (/<\/head>/i.test(html)) {
+      html = html.replace(/<\/head>/i, `  ${seoBlock}\n</head>`);
+    } else {
+      html = `${seoBlock}\n${html}`;
+    }
   }
 
   return html;

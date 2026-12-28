@@ -19,7 +19,21 @@ import {
   buildPublishedAppServiceWorker,
   generateAppIconSvg,
 } from './src/utils/appPwaRuntime.ts';
-import { generateAppIconPng } from './src/utils/appIconPng.ts';
+import {
+  generateAppIconPng,
+  generateFeatureGraphicPng,
+} from './src/utils/appIconPng.ts';
+import {
+  buildAppRobotsTxt,
+  buildAppSitemapXml,
+  buildAssetLinksJson,
+  buildFeatureGraphicSvg,
+  buildPrivacyPolicyHtml,
+  isValidDeviceId,
+  parseTrackerPayload,
+  toAndroidPackageId,
+  type TrackerLocationPoint,
+} from './src/utils/appPlayStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -202,8 +216,8 @@ const SYSTEM_INSTRUCTION = [
   '8. Security rules: Scope Firestore and Storage reads/writes to authenticated users and owner IDs (e.g., userId / authorId / ownerId === auth.currentUser.uid), never allow unauthenticated mutations, and never expose private secrets in client code.',
   '9. Realtime sync & Live WebRTC: Use Firestore onSnapshot listeners for feeds, chat, orders, and notifications so updates appear live without refreshing, and cleanly unsubscribe listeners on sign-out or view teardown. For any social or live-streaming app, wire real WebRTC camera streaming via window.RAMBU_WEBRTC (startHostLive, joinLive, listActiveLives, toggleMute, toggleCamera, endHostLive, leaveLive, reconnectLive) using Firestore lives/{liveId}/viewers/{viewerId} signaling and Google STUN servers; include a 16:9 <video playsinline autoplay controls> player with Mute, Camera Off, End Live (host), and Reconnect/Leave (viewer) buttons plus an autoplay unmute overlay, and NEVER use fake sample video when a host is live.',
   '10. Payments: If the app involves shopping, bookings, wallets, or subscriptions, provide clean checkout flows ready for mobile money (e.g., M-Pesa / MTN MoMo / Flutterwave) and card (e.g., Stripe) via a configurable payment endpoint hook—never fake completed real-money charges.',
-  '11. Installable PWA (All apps): RAMBU PRO automatically injects per-app icons, manifest, service worker, and an Install App button (window.RAMBU_PWA: promptInstall(), showGuide(), isInstalled(), canInstall()). Keep relative manifest/icon/theme-color tags in <head>, splash-ready dark styling, and if you add an in-app install button inside Settings/Header, wire it to window.RAMBU_PWA.promptInstall().',
-  '12. GPS Location (On-Demand Only): RAMBU PRO injects window.RAMBU_GPS (requestLocation(), getCurrentLocation(), watchLocation(), stopWatch(), getLastLocation(), openLocationModal(), formatCoords()). NEVER ask for location permission automatically on page load! Only call window.RAMBU_GPS.requestLocation() when the user taps a location button or performs a feature that needs GPS (delivery, nearby, maps, weather, tracking, etc.). Display the current location clearly when granted, and if the user denies permission or GPS fails, show a friendly message and keep the entire app working smoothly.',
+  '11. Installable PWA & Google Play Ready (All apps): RAMBU PRO automatically injects per-app icons (including 512x512 maskable), manifest, service worker, SEO metadata/JSON-LD, privacy policy, Digital Asset Links, TWA AAB export package, and an Install App button (window.RAMBU_PWA: promptInstall(), showGuide(), isInstalled(), canInstall()). Keep relative manifest/icon/theme-color tags in <head>, splash-ready dark styling, and wire any custom Install button to window.RAMBU_PWA.promptInstall().',
+  '12. On-Demand GPS & Satellite Tracking (All apps): RAMBU PRO injects window.RAMBU_GPS (requestLocation(), getCurrentLocation(), watchLocation(), stopWatch(), getLastLocation(), openLocationModal(), formatCoords()) and window.RAMBU_TRACKER (open(), close(), startPhoneTracking(), stopPhoneTracking(), connectDevice(cfg), addGeofence(gf), getHistory(), getAlerts()). NEVER ask for location permission automatically on page load! Only call GPS when the user taps a location/tracking button. Support live satellite map, Device ID connection by API (/api/tracker/devices/:id or custom HTTPS API), location history, and geofence alerts. If location is denied, keep the app working smoothly.',
   'Every button must perform a real action. Do not invent fake users, fake posts, fake balances, or fake live data; show honest empty states when signed out or before a user creates records.',
 ].join('\n');
 
@@ -820,6 +834,178 @@ async function startServer() {
     }
   });
 
+  // Live GPS Device ID Relay API (for phones & external tracking devices)
+  interface TrackerDeviceBucket {
+    latest: TrackerLocationPoint;
+    history: TrackerLocationPoint[];
+    writeToken?: string;
+  }
+  const TRACKER_DEVICES = new Map<string, TrackerDeviceBucket>();
+  const MAX_TRACKER_DEVICES = 500;
+  const MAX_DEVICE_HISTORY = 100;
+
+  app.post('/api/tracker/devices/:deviceId', (req: Request, res: Response) => {
+    const deviceId = String(req.params?.deviceId ?? '').trim();
+    if (!isValidDeviceId(deviceId)) {
+      res.status(400).json({ error: 'Invalid deviceId (use 2-64 letters, numbers, - or _).' });
+      return;
+    }
+    const point = parseTrackerPayload(req.body, deviceId);
+    if (!point) {
+      res.status(400).json({ error: 'Valid numeric lat (-90..90) and lng (-180..180) are required.' });
+      return;
+    }
+    const suppliedToken = String(req.headers['x-tracker-token'] ?? (req.body as { token?: unknown })?.token ?? '').trim();
+    const existing = TRACKER_DEVICES.get(deviceId);
+    if (existing?.writeToken && existing.writeToken !== suppliedToken) {
+      res.status(403).json({ error: 'Invalid tracker token for this device.' });
+      return;
+    }
+    if (!existing && TRACKER_DEVICES.size >= MAX_TRACKER_DEVICES) {
+      const oldestKey = TRACKER_DEVICES.keys().next().value;
+      if (oldestKey) TRACKER_DEVICES.delete(oldestKey);
+    }
+    const history = existing ? [point, ...existing.history].slice(0, MAX_DEVICE_HISTORY) : [point];
+    TRACKER_DEVICES.set(deviceId, {
+      latest: point,
+      history,
+      writeToken: existing?.writeToken || suppliedToken || undefined,
+    });
+    res.status(200).json({ ok: true, deviceId, latest: point, historyCount: history.length });
+  });
+
+  app.get('/api/tracker/devices/:deviceId', (req: Request, res: Response) => {
+    const deviceId = String(req.params?.deviceId ?? '').trim();
+    if (!isValidDeviceId(deviceId)) {
+      res.status(400).json({ error: 'Invalid deviceId.' });
+      return;
+    }
+    const bucket = TRACKER_DEVICES.get(deviceId);
+    if (!bucket) {
+      res.status(404).json({ error: 'No location reported yet for this device ID.', deviceId, location: null });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      deviceId,
+      location: bucket.latest,
+      latest: bucket.latest,
+      history: bucket.history.slice(0, 30),
+    });
+  });
+
+  app.get('/api/tracker/devices/:deviceId/history', (req: Request, res: Response) => {
+    const deviceId = String(req.params?.deviceId ?? '').trim();
+    if (!isValidDeviceId(deviceId)) {
+      res.status(400).json({ error: 'Invalid deviceId.' });
+      return;
+    }
+    const bucket = TRACKER_DEVICES.get(deviceId);
+    res.status(200).json({ ok: true, deviceId, history: bucket ? bucket.history : [] });
+  });
+
+  function resolveRequestOrigin(req: Request): string {
+    const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
+    if (envUrl && /^https?:\/\//i.test(envUrl)) return envUrl;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    return `${proto}://${host}`;
+  }
+
+  // Google Play TWA Digital Asset Links verification (root domain)
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const pkg = String(process.env.ANDROID_PACKAGE_NAME ?? 'com.rambupro.app').trim();
+    const fps = String(process.env.ANDROID_ASSETLINKS_SHA256 ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(JSON.stringify(buildAssetLinksJson(pkg, fps), null, 2));
+  });
+
+  app.get('/p/:slug/.well-known/assetlinks.json', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).json({ error: 'Invalid app link.' });
+      return;
+    }
+    const pkg = toAndroidPackageId(slug);
+    const fps = String(process.env.ANDROID_ASSETLINKS_SHA256 ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(JSON.stringify(buildAssetLinksJson(pkg, fps), null, 2));
+  });
+
+  app.get(['/p/:slug/privacy', '/p/:slug/privacy.html'], async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const appName = await fetchPublishedAppName(slug);
+    const pkg = toAndroidPackageId(slug);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    res.status(200).send(buildPrivacyPolicyHtml(appName, pkg, `/p/${encodeURIComponent(slug)}`));
+  });
+
+  app.get('/p/:slug/feature-graphic.png', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    try {
+      const appName = await fetchPublishedAppName(slug);
+      const png = generateFeatureGraphicPng(appName);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(png);
+    } catch (err) {
+      console.error('[RAMBU PRO /p/:slug/feature-graphic.png] Failed:', err);
+      res.status(500).type('text/plain').send('Feature graphic generation failed');
+    }
+  });
+
+  app.get('/p/:slug/feature-graphic.svg', async (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    const appName = await fetchPublishedAppName(slug);
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.status(200).send(buildFeatureGraphicSvg(appName));
+  });
+
+  app.get('/p/:slug/robots.txt', (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(buildAppRobotsTxt(resolveRequestOrigin(req), slug));
+  });
+
+  app.get('/p/:slug/sitemap.xml', (req: Request, res: Response) => {
+    const slug = String(req.params?.slug ?? '').trim();
+    if (!isValidPublishedSlug(slug)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.status(200).send(buildAppSitemapXml(resolveRequestOrigin(req), slug));
+  });
+
   app.get('/p/:slug/manifest.json', async (req: Request, res: Response) => {
     const slug = String(req.params?.slug ?? '').trim();
     if (!isValidPublishedSlug(slug)) {
@@ -921,9 +1107,13 @@ async function startServer() {
         return;
       }
       const upgradedHtml = upgradeOlderPublishedWebRtc(record.codeHtml, slug);
-      res
-        .status(200)
-        .send(prepareStandalonePublishedHtml(upgradedHtml, { slug, appName: record.name }));
+      res.status(200).send(
+        prepareStandalonePublishedHtml(upgradedHtml, {
+          slug,
+          appName: record.name,
+          origin: resolveRequestOrigin(req),
+        })
+      );
     } catch (err) {
       console.error('[RAMBU PRO /p/:slug] Failed to load published app:', err);
       res

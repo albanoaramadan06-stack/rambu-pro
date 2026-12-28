@@ -7,6 +7,21 @@ import {
   injectPwaAndGpsRuntime,
   pickAppAccentColor,
 } from './appPwaRuntime';
+import {
+  buildAppRobotsTxt,
+  buildAppSitemapXml,
+  buildAssetLinksJson,
+  buildPlayStoreListingMd,
+  buildPlayStoreReadme,
+  buildPrivacyPolicyHtml,
+  buildSeoAndJsonLdTags,
+  buildSignedAabPowerShellScript,
+  buildSignedAabShellScript,
+  buildTwaManifest,
+  LATEST_ANDROID_API,
+  MIN_ANDROID_API,
+  toAndroidPackageId,
+} from './appPlayStore';
 
 export function buildShortName(name: string): string {
   const clean = (name || 'RambuApp').replace(/\s+/g, ' ').trim();
@@ -234,6 +249,11 @@ export function buildCapacitorConfig(projectName: string, slug: string): Record<
     appName: (projectName || 'RAMBU App').trim().slice(0, 60),
     webDir: 'www',
     bundledWebRuntime: false,
+    android: {
+      minSdkVersion: MIN_ANDROID_API,
+      targetSdkVersion: LATEST_ANDROID_API,
+      compileSdkVersion: LATEST_ANDROID_API,
+    },
     server: {
       androidScheme: 'https',
     },
@@ -465,37 +485,244 @@ async function renderPngIcon(
   return new Uint8Array(buf);
 }
 
+async function renderFeatureGraphicCanvas(projectName: string): Promise<Uint8Array> {
+  const w = 1024;
+  const h = 500;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not generate feature graphic.');
+  const palette = pickAppAccentColor(projectName);
+  const initials = extractAppInitials(projectName);
+
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, w, h);
+  const grad = ctx.createRadialGradient(260, 250, 20, 260, 250, 560);
+  grad.addColorStop(0, `rgba(${palette.rgb[0]}, ${palette.rgb[1]}, ${palette.rgb[2]}, 0.45)`);
+  grad.addColorStop(1, 'rgba(9, 9, 13, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // App icon badge
+  ctx.fillStyle = palette.surface;
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(84, 130, 240, 240, 52);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = palette.text;
+  ctx.font = '800 100px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(initials, 204, 254);
+
+  // Title & subtitle
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#F4F3F8';
+  ctx.font = '800 54px system-ui, -apple-system, sans-serif';
+  ctx.fillText((projectName || 'Mobile App').trim().slice(0, 22), 372, 205);
+
+  ctx.fillStyle = '#A6A3B8';
+  ctx.font = '500 25px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Live Satellite GPS · Geofences · Offline PWA', 372, 260);
+
+  ctx.fillStyle = palette.accent;
+  ctx.beginPath();
+  ctx.roundRect(372, 305, 290, 54, 14);
+  ctx.fill();
+  ctx.fillStyle = palette.btnText;
+  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Install App · Android API ${LATEST_ANDROID_API}`, 517, 333);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Feature graphic export failed.'))), 'image/png');
+  });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function renderScreenshotCanvas(
+  projectName: string,
+  headline: string,
+  subtitle: string,
+  bullets: string[]
+): Promise<Uint8Array> {
+  const w = 1080;
+  const h = 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not generate screenshot.');
+  const palette = pickAppAccentColor(projectName);
+  const initials = extractAppInitials(projectName);
+
+  ctx.fillStyle = '#09090D';
+  ctx.fillRect(0, 0, w, h);
+  const grad = ctx.createRadialGradient(w / 2, 340, 40, w / 2, 340, 760);
+  grad.addColorStop(0, `rgba(${palette.rgb[0]}, ${palette.rgb[1]}, ${palette.rgb[2]}, 0.36)`);
+  grad.addColorStop(1, 'rgba(9, 9, 13, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Header badge
+  ctx.fillStyle = palette.surface;
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(w / 2 - 96, 150, 192, 192, 46);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = palette.text;
+  ctx.font = '800 84px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(initials, w / 2, 248);
+
+  ctx.fillStyle = '#F4F3F8';
+  ctx.font = '800 66px system-ui, -apple-system, sans-serif';
+  ctx.fillText(headline, w / 2, 460);
+
+  ctx.fillStyle = '#A6A3B8';
+  ctx.font = '500 34px system-ui, -apple-system, sans-serif';
+  ctx.fillText(subtitle, w / 2, 530);
+
+  // Stylized phone mockup frame
+  ctx.fillStyle = '#11111A';
+  ctx.strokeStyle = '#2B2B3F';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.roundRect(120, 640, 840, 1080, 64);
+  ctx.fill();
+  ctx.stroke();
+
+  // Feature cards inside phone frame
+  bullets.forEach((line, idx) => {
+    const y = 760 + idx * 210;
+    ctx.fillStyle = '#181826';
+    ctx.strokeStyle = idx === 0 ? palette.accent : '#2A2A3D';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(180, y, 720, 156, 28);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(248, y + 78, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F4F3F8';
+    ctx.font = '700 34px system-ui, -apple-system, sans-serif';
+    ctx.fillText(line.slice(0, 32), 300, y + 80);
+  });
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#A6A3B8';
+  ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`${(projectName || 'App').slice(0, 30)} · Android API ${LATEST_ANDROID_API}`, w / 2, 1800);
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Screenshot export failed.'))), 'image/png');
+  });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 export async function downloadApkReadyPwaZip(
   project: Pick<ProjectRecord, 'name' | 'code_html'>,
   firebaseConfig: FirebaseClientConfigSummary
 ): Promise<string> {
   const slug = generateSlug(project.name, '') || 'rambu-app';
-  const fileName = `${slug}-apk-pwa.zip`;
+  const packageId = toAndroidPackageId(slug);
+  const host =
+    typeof window !== 'undefined' && window.location?.host
+      ? window.location.host
+      : 'YOUR_DOMAIN.COM';
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : `https://${host}`;
+  const fileName = `${slug}-playstore-pwa-twa.zip`;
+
+  const enhancedHtml = enhanceHtmlForPwa(project.code_html, project.name);
+  const seoTags = buildSeoAndJsonLdTags({
+    appName: project.name,
+    canonicalUrl: `${origin}/p/${encodeURIComponent(slug)}`,
+    imageUrl: `${origin}/p/${encodeURIComponent(slug)}/feature-graphic.png`,
+  });
+  const finalHtml = /<\/head>/i.test(enhancedHtml)
+    ? enhancedHtml.replace(/<\/head>/i, `  ${seoTags}\n</head>`)
+    : `${seoTags}\n${enhancedHtml}`;
 
   const zip = new JSZip();
-  zip.file('index.html', enhanceHtmlForPwa(project.code_html, project.name));
+  zip.file('index.html', finalHtml);
   zip.file('manifest.json', JSON.stringify(buildPwaManifest(project.name, slug), null, 2));
   zip.file('sw.js', buildServiceWorker(slug));
   zip.file('offline.html', buildOfflineHtml(project.name));
   zip.file('splash.svg', buildSplashSvg(project.name));
+  zip.file('privacy.html', buildPrivacyPolicyHtml(project.name, packageId, './index.html'));
+  zip.file('robots.txt', buildAppRobotsTxt(origin, slug));
+  zip.file('sitemap.xml', buildAppSitemapXml(origin, slug));
+  zip.file('.well-known/assetlinks.json', JSON.stringify(buildAssetLinksJson(packageId), null, 2));
+  zip.file('twa-manifest.json', JSON.stringify(buildTwaManifest({ appName: project.name, slug, host }), null, 2));
   zip.file('capacitor.config.json', JSON.stringify(buildCapacitorConfig(project.name, slug), null, 2));
   zip.file('firestore.rules', buildGeneratedFirestoreRules());
   zip.file('storage.rules', buildGeneratedStorageRules());
   zip.file('firebase.json', JSON.stringify(buildFirebaseJson(), null, 2));
   zip.file('README-APK.md', buildApkReadme(project.name, slug, firebaseConfig));
+  zip.file('play-store/build-signed-aab.sh', buildSignedAabShellScript(packageId, host));
+  zip.file('play-store/build-signed-aab.ps1', buildSignedAabPowerShellScript(packageId, host));
+  zip.file('play-store/PLAY-STORE-LISTING.md', buildPlayStoreListingMd(project.name, slug, packageId));
+  zip.file('play-store/README-PLAY-STORE.md', buildPlayStoreReadme(project.name, slug, packageId, host));
 
-  const [icon180, icon192, icon512, maskable192, maskable512] = await Promise.all([
+  const [
+    icon180,
+    icon192,
+    icon512,
+    maskable192,
+    maskable512,
+    featureGraphic,
+    shot1,
+    shot2,
+    shot3,
+  ] = await Promise.all([
     renderPngIcon(project.name, 180, false),
     renderPngIcon(project.name, 192, false),
     renderPngIcon(project.name, 512, false),
     renderPngIcon(project.name, 192, true),
     renderPngIcon(project.name, 512, true),
+    renderFeatureGraphicCanvas(project.name),
+    renderScreenshotCanvas(project.name, 'Fast Mobile App', 'Guest-first with optional sync', [
+      'Instant Home Screen Install',
+      'Works Offline with Caching',
+      'Guest Mode + Optional Sign-In',
+    ]),
+    renderScreenshotCanvas(project.name, 'Satellite GPS Map', 'Live phones & tracking devices', [
+      'Satellite & Street Map Layers',
+      'Device ID Connection by API',
+      'Location History & Geofences',
+    ]),
+    renderScreenshotCanvas(project.name, 'Google Play Ready', `Signed TWA AAB · API ${LATEST_ANDROID_API}`, [
+      'Privacy Policy Included',
+      'Digital Asset Links Ready',
+      'SEO & Google Search Cards',
+    ]),
   ]);
+
   zip.file('icon-180.png', icon180);
   zip.file('icon-192.png', icon192);
   zip.file('icon-512.png', icon512);
   zip.file('icon-maskable-192.png', maskable192);
   zip.file('icon-maskable-512.png', maskable512);
+  zip.file('play-store/feature-graphic-1024x500.png', featureGraphic);
+  zip.file('play-store/screenshot-1-home.png', shot1);
+  zip.file('play-store/screenshot-2-tracking.png', shot2);
+  zip.file('play-store/screenshot-3-install.png', shot3);
 
   const blob = await zip.generateAsync({ type: 'blob' });
   const url = URL.createObjectURL(blob);

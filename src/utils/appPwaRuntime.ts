@@ -1,3 +1,5 @@
+import { injectSatelliteTrackerRuntime } from './appTrackerRuntime.ts';
+
 export interface AppAccentPalette {
   bg: string;
   surface: string;
@@ -251,7 +253,7 @@ self.addEventListener('fetch', (event) => {
 
 export function isLocationRelevantApp(appName: string, promptOrHtml?: string): boolean {
   const text = `${appName || ''} ${(promptOrHtml || '').slice(0, 6000)}`.toLowerCase();
-  return /\b(gps|location|geolocation|nearby|near me|delivery|driver|rider|taxi|cab|ride|map|maps|tracking|track|weather|forecast|clinic|hospital|pharmacy|restaurant|store locator|local|travel|tour|distance|directions|route|address|find me|where am i)\b/.test(
+  return /\b(gps|location|geolocation|satellite|tracker|tracking|track|geofence|fleet|nearby|near me|delivery|driver|rider|taxi|cab|ride|map|maps|weather|forecast|clinic|hospital|pharmacy|restaurant|store locator|local|travel|tour|distance|directions|route|address|find me|where am i)\b/.test(
     text
   );
 }
@@ -1091,5 +1093,11 @@ export function injectPwaAndGpsRuntime(
     html = `${html}\n${scriptBlock}`;
   }
 
-  return html;
+  return injectSatelliteTrackerRuntime(html, {
+    appName,
+    slug,
+    accentColor: palette.accent,
+    accentBtnText: palette.btnText,
+    showQuickButton: showQuickGps,
+  });
 }
