@@ -43,6 +43,25 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email.lower() == 'albanobb405@gmail.com';
     }
 
+    function isSuperAdmin() {
+      return isAdmin();
+    }
+
+    function isActiveRoleAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function hasAdminPerm(perm) {
+      return isSuperAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/adminRoles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/adminRoles/$(request.auth.uid)).data.permissions[perm] == true
+      );
+    }
+
     function isLiveHost(liveId) {
       return exists(/databases/$(database)/documents/lives/$(liveId)) &&
         get(/databases/$(database)/documents/lives/$(liveId)).data.host_uid == request.auth.uid;
@@ -433,6 +452,131 @@ service cloud.firestore {
         data.status in ['pending', 'paid', 'cancelled'] &&
         data.created_at is timestamp &&
         data.updated_at is timestamp;
+    }
+
+    function isValidAdminRole(data, adminUid) {
+      return data.uid is string &&
+        data.uid == adminUid &&
+        isValidId(data.uid) &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.role is string &&
+        data.role in ['super_admin', 'admin', 'analyst', 'reviewer'] &&
+        data.status is string &&
+        data.status in ['pending', 'active', 'revoked'] &&
+        data.permissions is map &&
+        data.permissions.keys().hasOnly(['manage_payments', 'view_verifications', 'approve_verifications', 'view_analytics', 'manage_otp', 'manage_roles']) &&
+        (!('manage_payments' in data.permissions) || data.permissions.manage_payments is bool) &&
+        (!('view_verifications' in data.permissions) || data.permissions.view_verifications is bool) &&
+        (!('approve_verifications' in data.permissions) || data.permissions.approve_verifications is bool) &&
+        (!('view_analytics' in data.permissions) || data.permissions.view_analytics is bool) &&
+        (!('manage_otp' in data.permissions) || data.permissions.manage_otp is bool) &&
+        (!('manage_roles' in data.permissions) || data.permissions.manage_roles == false) &&
+        data.approved_by is string &&
+        data.approved_by.size() <= 254 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAdminActivityLog(data) {
+      return data.actor_uid is string &&
+        isValidId(data.actor_uid) &&
+        data.actor_email is string &&
+        data.actor_email.size() <= 254 &&
+        data.action is string &&
+        data.action.size() >= 1 &&
+        data.action.size() <= 64 &&
+        data.target is string &&
+        data.target.size() <= 128 &&
+        data.summary is string &&
+        data.summary.size() <= 300 &&
+        data.created_at is timestamp;
+    }
+
+    function isValidIntlFeatureSetting(data, appId) {
+      return data.app_id is string &&
+        data.app_id == appId &&
+        isValidId(data.app_id) &&
+        data.otp_enabled is bool &&
+        data.stripe_enabled is bool &&
+        data.flutterwave_enabled is bool &&
+        data.ocr_enabled is bool &&
+        data.face_enabled is bool &&
+        data.analytics_enabled is bool &&
+        data.updated_by is string &&
+        data.updated_by.size() <= 254 &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidVerificationRecord(data) {
+      return data.user_id is string &&
+        isValidId(data.user_id) &&
+        data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.type is string &&
+        data.type in ['phone_otp', 'id_ocr', 'passport_ocr', 'face_detection'] &&
+        data.status is string &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.masked_value is string &&
+        data.masked_value.size() <= 80 &&
+        data.country is string &&
+        data.country.size() <= 3 &&
+        (data.confidence is int || data.confidence is float) &&
+        data.confidence >= 0 &&
+        data.confidence <= 1 &&
+        data.summary_json is string &&
+        data.summary_json.size() <= 1500 &&
+        !data.summary_json.matches('.*data:image/.*') &&
+        !data.summary_json.matches('.*;base64,.*') &&
+        data.reviewed_by is string &&
+        data.reviewed_by.size() <= 254 &&
+        data.review_note is string &&
+        data.review_note.size() <= 200 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidIntlPayment(data) {
+      return data.user_id is string &&
+        isValidId(data.user_id) &&
+        data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.provider is string &&
+        data.provider in ['stripe', 'flutterwave'] &&
+        data.provider_ref is string &&
+        data.provider_ref.size() <= 120 &&
+        (data.amount is int || data.amount is float) &&
+        data.amount >= 0 &&
+        data.currency is string &&
+        data.currency.matches('^[A-Z]{3}$') &&
+        data.status is string &&
+        data.status in ['pending', 'succeeded', 'failed', 'refunded'] &&
+        data.description is string &&
+        data.description.size() <= 160 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.app_id is string &&
+        isValidId(data.app_id) &&
+        data.session_hash is string &&
+        data.session_hash.size() >= 6 &&
+        data.session_hash.size() <= 64 &&
+        data.country is string &&
+        data.country.size() <= 60 &&
+        data.city is string &&
+        data.city.size() <= 60 &&
+        data.device_type is string &&
+        data.device_type in ['mobile', 'tablet', 'desktop'] &&
+        data.os is string &&
+        data.os.size() <= 40 &&
+        data.browser is string &&
+        data.browser.size() <= 40 &&
+        data.page_path is string &&
+        data.page_path.size() <= 120 &&
+        data.created_at is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -1041,6 +1185,161 @@ service cloud.firestore {
           isAdmin()
         );
 
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /adminRoles/{adminUid} — Super Admin RBAC Roles & Permission Approvals
+    // -------------------------------------------------------------------------
+    match /adminRoles/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming(), adminUid) &&
+        incoming().keys().hasAll(['uid', 'email', 'role', 'status', 'permissions', 'approved_by', 'created_at', 'updated_at']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'role', 'status', 'permissions', 'approved_by', 'created_at', 'updated_at']) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
+
+      allow update: if isSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRole(incoming(), adminUid) &&
+        incoming().uid == existing().uid &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'status', 'permissions', 'approved_by', 'updated_at']);
+
+      allow delete: if isSuperAdmin() && isValidId(adminUid);
+    }
+
+    // -------------------------------------------------------------------------
+    // /adminActivityLogs/{logId} — Immutable Admin Audit Trail
+    // -------------------------------------------------------------------------
+    match /adminActivityLogs/{logId} {
+      allow get: if isValidId(logId) && hasAdminPerm('view_analytics');
+      allow list: if hasAdminPerm('view_analytics');
+
+      allow create: if (isSuperAdmin() || isActiveRoleAdmin()) &&
+        isValidId(logId) &&
+        isValidAdminActivityLog(incoming()) &&
+        incoming().actor_uid == request.auth.uid &&
+        incoming().keys().hasAll(['actor_uid', 'actor_email', 'action', 'target', 'summary', 'created_at']) &&
+        incoming().keys().hasOnly(['actor_uid', 'actor_email', 'action', 'target', 'summary', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /intlFeatureSettings/{appId} — Admin-Only International Feature Flags (No Secrets)
+    // -------------------------------------------------------------------------
+    match /intlFeatureSettings/{appId} {
+      allow get: if isValidId(appId) && (hasAdminPerm('manage_payments') || hasAdminPerm('manage_otp'));
+      allow list: if hasAdminPerm('manage_payments') || hasAdminPerm('manage_otp');
+
+      allow create: if isSuperAdmin() &&
+        isValidId(appId) &&
+        isValidIntlFeatureSetting(incoming(), appId) &&
+        incoming().keys().hasAll(['app_id', 'otp_enabled', 'stripe_enabled', 'flutterwave_enabled', 'ocr_enabled', 'face_enabled', 'analytics_enabled', 'updated_by', 'updated_at']) &&
+        incoming().keys().hasOnly(['app_id', 'otp_enabled', 'stripe_enabled', 'flutterwave_enabled', 'ocr_enabled', 'face_enabled', 'analytics_enabled', 'updated_by', 'updated_at']) &&
+        incoming().updated_at == request.time;
+
+      allow update: if isValidId(appId) &&
+        isValidIntlFeatureSetting(incoming(), appId) &&
+        incoming().app_id == existing().app_id &&
+        incoming().updated_at == request.time && (
+          (isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['otp_enabled', 'stripe_enabled', 'flutterwave_enabled', 'ocr_enabled', 'face_enabled', 'analytics_enabled', 'updated_by', 'updated_at'])) ||
+          (hasAdminPerm('manage_payments') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stripe_enabled', 'flutterwave_enabled', 'updated_by', 'updated_at'])) ||
+          (hasAdminPerm('manage_otp') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['otp_enabled', 'updated_by', 'updated_at']))
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(appId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /verifications/{verificationId} — Zero-Image OTP / ID OCR / Face Check Metadata
+    // ONLY Super Admin or authorized reviewers can read or approve!
+    // -------------------------------------------------------------------------
+    match /verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && hasAdminPerm('view_verifications');
+      allow list: if hasAdminPerm('view_verifications');
+
+      allow create: if isSignedIn() &&
+        isValidId(verificationId) &&
+        isValidVerificationRecord(incoming()) &&
+        incoming().user_id == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().reviewed_by == '' &&
+        incoming().review_note == '' &&
+        incoming().keys().hasAll(['user_id', 'app_id', 'type', 'status', 'masked_value', 'country', 'confidence', 'summary_json', 'reviewed_by', 'review_note', 'created_at', 'updated_at']) &&
+        incoming().keys().hasOnly(['user_id', 'app_id', 'type', 'status', 'masked_value', 'country', 'confidence', 'summary_json', 'reviewed_by', 'review_note', 'created_at', 'updated_at']) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
+
+      allow update: if isValidId(verificationId) &&
+        hasAdminPerm('approve_verifications') &&
+        isValidVerificationRecord(incoming()) &&
+        incoming().user_id == existing().user_id &&
+        incoming().app_id == existing().app_id &&
+        incoming().type == existing().type &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewed_by', 'review_note', 'updated_at']);
+
+      allow delete: if isSuperAdmin() && isValidId(verificationId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /intlPayments/{paymentId} — Stripe / Flutterwave Hosted Payment Metadata (No Card Numbers)
+    // -------------------------------------------------------------------------
+    match /intlPayments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (existing().user_id == request.auth.uid || hasAdminPerm('manage_payments'));
+      allow list: if isSignedIn() && (existing().user_id == request.auth.uid || hasAdminPerm('manage_payments'));
+
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidIntlPayment(incoming()) &&
+        incoming().user_id == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().keys().hasAll(['user_id', 'app_id', 'provider', 'provider_ref', 'amount', 'currency', 'status', 'description', 'created_at', 'updated_at']) &&
+        incoming().keys().hasOnly(['user_id', 'app_id', 'provider', 'provider_ref', 'amount', 'currency', 'status', 'description', 'created_at', 'updated_at']) &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time;
+
+      allow update: if isValidId(paymentId) &&
+        hasAdminPerm('manage_payments') &&
+        isValidIntlPayment(incoming()) &&
+        incoming().user_id == existing().user_id &&
+        incoming().app_id == existing().app_id &&
+        incoming().provider == existing().provider &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['provider_ref', 'status', 'updated_at']);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /analyticsEvents/{eventId} — Privacy-Safe Visitor Telemetry (Admin Read-Only)
+    // -------------------------------------------------------------------------
+    match /analyticsEvents/{eventId} {
+      allow get: if isValidId(eventId) && hasAdminPerm('view_analytics');
+      allow list: if hasAdminPerm('view_analytics');
+
+      allow create: if isSignedIn() &&
+        isValidId(eventId) &&
+        isValidAnalyticsEvent(incoming()) &&
+        incoming().keys().hasAll(['app_id', 'session_hash', 'country', 'city', 'device_type', 'os', 'browser', 'page_path', 'created_at']) &&
+        incoming().keys().hasOnly(['app_id', 'session_hash', 'country', 'city', 'device_type', 'os', 'browser', 'page_path', 'created_at']) &&
+        incoming().created_at == request.time;
+
+      allow update: if false;
       allow delete: if false;
     }
   }

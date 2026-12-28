@@ -1376,6 +1376,7 @@ export function buildFirebaseInjectionBlock(options: InjectFirebaseOptions): {
     databaseId: FIRESTORE_DB_ID,
     hasStorage: HAS_STORAGE,
     getUser: () => currentUser,
+    getIdToken: () => (currentUser && typeof currentUser.getIdToken === 'function' ? currentUser.getIdToken() : Promise.resolve('')),
     getItems: () => items.slice(),
     signInWithGoogle: signInWithGoogleFn,
     signUpWithEmail: signUpWithEmailFn,

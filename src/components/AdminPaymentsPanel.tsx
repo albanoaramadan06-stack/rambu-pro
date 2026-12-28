@@ -48,12 +48,14 @@ import {
   listPaymentAccounts,
 } from '../lib/billing';
 
+import { AdminSecurityPanel } from './AdminSecurityPanel';
+
 interface AdminPaymentsPanelProps {
   profile: UserProfile;
   onToast: (message: string, kind?: 'success' | 'error' | 'info') => void;
 }
 
-type AdminTab = 'pending' | 'auto' | 'unmatched' | 'all' | 'rates' | 'sms_test' | 'forwarder' | 'codes';
+type AdminTab = 'pending' | 'auto' | 'unmatched' | 'all' | 'rates' | 'sms_test' | 'forwarder' | 'codes' | 'intl_security';
 
 const SMS_RECEIVER_URL = `https://europe-west2-${firebaseConfig.projectId}.cloudfunctions.net/receivePaymentSms`;
 const FORWARDER_PAYLOAD_SAMPLE = JSON.stringify(
@@ -658,6 +660,7 @@ export function AdminPaymentsPanel({ profile, onToast }: AdminPaymentsPanelProps
             ['sms_test', 'Paste SMS'],
             ['forwarder', 'SMS Setup'],
             ['codes', `Pro Codes (${codes.length})`],
+            ['intl_security', 'Intl & Security'],
           ] as [AdminTab, string][]
         ).map(([id, label]) => (
           <button
@@ -1048,6 +1051,10 @@ x-webhook-secret: YOUR_SECRET_TOKEN`}</pre>
                 })}
             </div>
           )}
+        </div>
+      ) : tab === 'intl_security' ? (
+        <div className="pt-2">
+          <AdminSecurityPanel profile={profile} onToast={onToast} />
         </div>
       ) : codes.length === 0 ? (
         <p className="text-xs text-[#78748C]">No Pro codes generated yet.</p>

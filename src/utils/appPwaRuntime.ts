@@ -1,4 +1,5 @@
 import { injectSatelliteTrackerRuntime } from './appTrackerRuntime.ts';
+import { injectIntlSecurityRuntime } from './appIntlRuntime.ts';
 
 export interface AppAccentPalette {
   bg: string;
@@ -1093,11 +1094,18 @@ export function injectPwaAndGpsRuntime(
     html = `${html}\n${scriptBlock}`;
   }
 
-  return injectSatelliteTrackerRuntime(html, {
+  const withTracker = injectSatelliteTrackerRuntime(html, {
     appName,
     slug,
     accentColor: palette.accent,
     accentBtnText: palette.btnText,
     showQuickButton: showQuickGps,
+  });
+
+  return injectIntlSecurityRuntime(withTracker, {
+    appName,
+    slug,
+    accentColor: palette.accent,
+    accentBtnText: palette.btnText,
   });
 }

@@ -34,6 +34,7 @@ import {
   toAndroidPackageId,
   type TrackerLocationPoint,
 } from './src/utils/appPlayStore.ts';
+import { registerIntlRoutes } from './src/utils/intlServerRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -218,6 +219,7 @@ const SYSTEM_INSTRUCTION = [
   '10. Payments: If the app involves shopping, bookings, wallets, or subscriptions, provide clean checkout flows ready for mobile money (e.g., M-Pesa / MTN MoMo / Flutterwave) and card (e.g., Stripe) via a configurable payment endpoint hook—never fake completed real-money charges.',
   '11. Installable PWA & Google Play Ready (All apps): RAMBU PRO automatically injects per-app icons (including 512x512 maskable), manifest, service worker, SEO metadata/JSON-LD, privacy policy, Digital Asset Links, TWA AAB export package, and an Install App button (window.RAMBU_PWA: promptInstall(), showGuide(), isInstalled(), canInstall()). Keep relative manifest/icon/theme-color tags in <head>, splash-ready dark styling, and wire any custom Install button to window.RAMBU_PWA.promptInstall().',
   '12. On-Demand GPS & Satellite Tracking (All apps): RAMBU PRO injects window.RAMBU_GPS (requestLocation(), getCurrentLocation(), watchLocation(), stopWatch(), getLastLocation(), openLocationModal(), formatCoords()) and window.RAMBU_TRACKER (open(), close(), startPhoneTracking(), stopPhoneTracking(), connectDevice(cfg), addGeofence(gf), getHistory(), getAlerts()). NEVER ask for location permission automatically on page load! Only call GPS when the user taps a location/tracking button. Support live satellite map, Device ID connection by API (/api/tracker/devices/:id or custom HTTPS API), location history, and geofence alerts. If location is denied, keep the app working smoothly.',
+  '13. International Verification, Card Checkout & Privacy (All apps): RAMBU PRO injects window.RAMBU_INTL (verifyPhoneOtp(), payWithCard({ amount, currency, description, provider }), scanDocument(), detectFace()). Use ONLY hosted Stripe/Flutterwave checkout — NEVER build raw card number/CVV inputs or store card numbers. Process ID/passport OCR and face detection ephemerally on-device — NEVER upload or save raw ID/passport/face images or show verification results, API keys, analytics, or admin controls inside generated apps (Super Admin reviews them exclusively inside RAMBU PRO). Ask camera/mic/location permission only when the user taps.',
   'Every button must perform a real action. Do not invent fake users, fake posts, fake balances, or fake live data; show honest empty states when signed out or before a user creates records.',
 ].join('\n');
 
@@ -911,6 +913,16 @@ async function startServer() {
     const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000').split(',')[0].trim();
     return `${proto}://${host}`;
   }
+
+  // International OTP, Stripe/Flutterwave hosted checkout, zero-storage ID OCR/face check & Super Admin RBAC analytics
+  registerIntlRoutes(
+    app,
+    {
+      projectId: FIREBASE_PUBLIC_CONFIG.projectId,
+      firestoreDatabaseId: FIREBASE_PUBLIC_CONFIG.firestoreDatabaseId,
+    },
+    resolveRequestOrigin
+  );
 
   // Google Play TWA Digital Asset Links verification (root domain)
   app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
